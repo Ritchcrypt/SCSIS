@@ -1033,9 +1033,7 @@ class UserManagementController extends Controller
                                     ?? ''
                             ),
                             $this->csvSafeValue(
-                                ucfirst(
-                                    (string) $user->role
-                                )
+                                \App\Support\WebsiteRoleLabel::format((string) $user->role)
                             ),
                             $this->isUserOnline($user)
                                 ? 'Online'
@@ -1721,7 +1719,7 @@ if (Schema::hasColumn('tanod_profiles', 'duty_status')) {
     private function roles(): array
     {
         return [
-            'admin' => 'Admin',
+            'admin' => 'DERU',
             'official' => 'Official',
             'tanod' => 'Tanod',
             'resident' => 'Resident',

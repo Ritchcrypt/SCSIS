@@ -2,7 +2,7 @@
 
 @section('content')
     <div class="mb-8">
-        <h1 class="text-3xl font-bold tracking-tight text-slate-900">Admin Dashboard</h1>
+        <h1 class="text-3xl font-bold tracking-tight text-slate-900">DERU Dashboard</h1>
         <p class="mt-1 text-slate-600">Dao, Capiz — Community Safety Overview</p>
     </div>
 

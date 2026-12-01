@@ -243,7 +243,7 @@
         <p class="mt-2 text-sm text-slate-600">
             {{ $isEdit
                 ? 'Update account information and access level.'
-                : 'Create an account for admin, official, tanod, or resident users.'
+                : 'Create an account for DERU, official, tanod, or resident users.'
             }}
         </p>
     </div>

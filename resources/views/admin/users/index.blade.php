@@ -15,7 +15,7 @@
             </h1>
 
             <p class="mt-2 max-w-3xl text-sm text-slate-600">
-                Manage admin, official, tanod, and resident accounts.
+                Manage DERU, official, tanod, and resident accounts.
             </p>
         </div>
 
@@ -230,7 +230,7 @@
                                         </p>
 
                                         <p class="mt-0.5 text-xs text-slate-500">
-                                            {{ ucfirst((string) $userRecord->role) }} account
+                                            {{ \App\Support\WebsiteRoleLabel::format((string) $userRecord->role) }} account
                                         </p>
                                     </div>
                                 </div>
@@ -291,7 +291,7 @@
                             </td>
                             <td class="px-5 py-4">
                                 <span class="inline-flex rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700">
-                                    {{ ucfirst((string) $userRecord->role) }}
+                                    {{ \App\Support\WebsiteRoleLabel::format((string) $userRecord->role) }}
                                 </span>
                             </td>
 

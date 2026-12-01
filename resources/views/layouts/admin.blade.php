@@ -1345,7 +1345,7 @@
                                 {{ $authUser?->name ?? 'User' }}
                             </p>
                             <p class="truncate text-xs text-blue-200">
-                                {{ ucfirst($authUser?->role ?? 'User') }}
+                                {{ \App\Support\WebsiteRoleLabel::format($authUser?->role ?? 'User') }}
                             </p>
                         </div>
                     </summary>
@@ -1375,7 +1375,7 @@
                                         {{ $authUser?->name ?? 'User' }}
                                     </p>
                                     <p class="truncate text-xs text-blue-200">
-                                        {{ ucfirst($authUser?->role ?? 'User') }}
+                                        {{ \App\Support\WebsiteRoleLabel::format($authUser?->role ?? 'User') }}
                                     </p>
                                 </div>
                             </div>

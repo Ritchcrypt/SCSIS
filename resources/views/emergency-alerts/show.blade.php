@@ -71,7 +71,7 @@
                 @if ($alert->user)
                     <div>
                         <dt class="font-semibold text-slate-500">Role</dt>
-                        <dd class="mt-1 capitalize text-slate-900">{{ $alert->user->role }}</dd>
+                        <dd class="mt-1 capitalize text-slate-900">{{ \App\Support\WebsiteRoleLabel::format((string) $alert->user->role) }}</dd>
                     </div>
                     <div>
                         <dt class="font-semibold text-slate-500">Registered address</dt>

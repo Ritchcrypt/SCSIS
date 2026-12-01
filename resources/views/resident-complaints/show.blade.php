@@ -198,8 +198,8 @@
                                     </a>
                                 @endif
                                 <div class="space-y-2 border-t border-blue-100 bg-white p-4">
-                                    <p class="text-sm font-bold text-slate-900">Response by {{ $proof->uploader_name ?? 'Admin / Official' }}</p>
-                                    <p class="text-xs font-bold uppercase tracking-wide text-blue-700">{{ ucfirst((string) ($proof->uploader_role ?? 'staff')) }}</p>
+                                    <p class="text-sm font-bold text-slate-900">Response by {{ $proof->uploader_name ?? 'DERU / Official' }}</p>
+                                    <p class="text-xs font-bold uppercase tracking-wide text-blue-700">{{ \App\Support\WebsiteRoleLabel::format((string) ($proof->uploader_role ?? 'staff')) }}</p>
                                     @if (! empty($proof->proof_note))
                                         <p class="rounded-xl bg-slate-50 p-3 text-sm leading-6 text-slate-700">{{ $proof->proof_note }}</p>
                                     @endif

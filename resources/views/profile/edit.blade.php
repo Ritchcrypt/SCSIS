@@ -498,7 +498,7 @@ html[data-theme='dark'] input.tn-password-input:-webkit-autofill {
                     </label>
 
                     <input type="text"
-                           value="{{ ucfirst((string) $userRecord->role) }}"
+                           value="{{ \App\Support\WebsiteRoleLabel::format((string) $userRecord->role) }}"
                            disabled
                            class="w-full rounded-xl border border-slate-200 bg-slate-100 px-4 py-2.5 text-sm text-slate-600 shadow-sm">
                 </div>

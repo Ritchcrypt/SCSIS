@@ -156,7 +156,7 @@
                                 @selected((string) $filters['actor_id'] === (string) $actor->actor_id)>
                             {{ $actor->actor_name }}
                             @if ($actor->actor_role)
-                                ({{ ucfirst($actor->actor_role) }})
+                                ({{ \App\Support\WebsiteRoleLabel::format($actor->actor_role) }})
                             @endif
                         </option>
                     @endforeach
@@ -272,7 +272,7 @@
 
                                 <p class="mt-0.5 text-xs text-slate-500">
                                     {{ $activityLog->actor_role
-                                        ? ucfirst($activityLog->actor_role)
+                                        ? \App\Support\WebsiteRoleLabel::format($activityLog->actor_role)
                                         : 'No actor role' }}
                                 </p>
                             </td>

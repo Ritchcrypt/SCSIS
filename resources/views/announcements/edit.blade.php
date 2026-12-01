@@ -6,7 +6,7 @@
 <div class="mx-auto max-w-4xl space-y-6">
     <div class="flex flex-wrap items-center justify-between gap-4">
         <div>
-            <p class="text-sm font-semibold uppercase tracking-widest text-blue-700">Announcements · Admin</p>
+            <p class="text-sm font-semibold uppercase tracking-widest text-blue-700">Announcements · DERU</p>
             <h1 class="mt-1 text-2xl font-bold text-slate-900">Edit Published Announcement</h1>
             <p class="mt-2 text-sm text-slate-600">Correct a published announcement without sending a second notification.</p>
         </div>

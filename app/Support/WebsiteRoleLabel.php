@@ -1,0 +1,14 @@
+<?php
+
+namespace App\Support;
+
+/** Website presentation only; never use this value for authorization or persistence. */
+final class WebsiteRoleLabel
+{
+    public static function format(?string $role): string
+    {
+        return strtolower(trim((string) $role)) === 'admin'
+            ? 'DERU'
+            : ucfirst((string) $role);
+    }
+}

@@ -86,7 +86,7 @@
                     <dd class="mt-0.5 text-xs text-slate-500">
                         ID: {{ $activityLog->actor_id ?: '—' }}
                         · Role: {{ $activityLog->actor_role
-                            ? ucfirst($activityLog->actor_role)
+                            ? \App\Support\WebsiteRoleLabel::format($activityLog->actor_role)
                             : '—' }}
                     </dd>
                 </div>
@@ -101,7 +101,7 @@
                     <dd class="mt-0.5 text-xs text-slate-500">
                         ID: {{ $activityLog->target_user_id ?: '—' }}
                         · Role: {{ $activityLog->target_role
-                            ? ucfirst($activityLog->target_role)
+                            ? \App\Support\WebsiteRoleLabel::format($activityLog->target_role)
                             : '—' }}
                     </dd>
                 </div>

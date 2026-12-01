@@ -19,7 +19,7 @@
 
             <div class="flex flex-wrap gap-2">
                 <span class="inline-flex rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700">
-                    {{ ucfirst((string) $userRecord->role) }}
+                    {{ \App\Support\WebsiteRoleLabel::format((string) $userRecord->role) }}
                 </span>
 
                 @if (! Schema::hasColumn('users', 'is_active') || $userRecord->is_active)
@@ -85,7 +85,7 @@
                     </p>
 
                     <p class="mt-1 text-sm text-blue-100">
-                        {{ ucfirst((string) $userRecord->role) }} account
+                        {{ \App\Support\WebsiteRoleLabel::format((string) $userRecord->role) }} account
                     </p>
                 </div>
             </div>
