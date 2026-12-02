@@ -21,12 +21,13 @@ class NotificationPulseController extends Controller
         );
 
         $payload = $notificationBell->pulseForUser(
-            $user
+            $user, true
         );
 
         return response()
             ->json([
                 'version' => 1,
+                'user_id' => (int) $user->id,
 
                 'data' => $payload,
 

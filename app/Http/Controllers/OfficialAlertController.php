@@ -8,16 +8,17 @@ use App\Models\UserNotification;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\View\View;
 
-class TanodAlertController extends Controller
+final class OfficialAlertController extends Controller
 {
     use RecordsOperationalActivity;
 
     public function index(Request $request): View
     {
-        Gate::authorize('viewAny', UserNotification::class);
+        $this->authorizeOfficial($request);
 
         $user = $request->user();
 
@@ -49,7 +50,10 @@ class TanodAlertController extends Controller
                 ->count()
             : 0;
 
-        return view('tanod-alerts.index', [
+        $pendingTaskCount = DB::table('official_work_responses as r')->join('official_work_tasks as t', 't.id', '=', 'r.task_id')->where('r.user_id', $user->id)->where('r.response_status', 'pending')->where('t.status', 'open')->count();
+
+        return view('official.operations.alerts', [
+            'pendingTaskCount' => $pendingTaskCount,
             'alerts' => $alerts,
             'selectedType' => $selectedType,
             'totalAlerts' => $totalAlerts,
@@ -63,15 +67,16 @@ class TanodAlertController extends Controller
         Request $request,
         UserNotification $notification
     ): RedirectResponse {
+        $this->authorizeOfficial($request);
         Gate::authorize('acknowledge', $notification);
         $this->ensureOperationalAlert($notification);
 
         $notification->acknowledge((int) $request->user()->id);
 
         $this->recordOperationalActivity(
-            event: 'tanod_alert.acknowledged',
-            category: 'tanod_alert',
-            description: 'A tanod alert was acknowledged.',
+            event: 'official_alert.acknowledged',
+            category: 'official_alert',
+            description: 'A operational alert was acknowledged.',
             metadata: [
                 'notification_id' => (int) $notification->id,
                 'notification_type' => $notification->type,
@@ -88,7 +93,7 @@ class TanodAlertController extends Controller
 
     public function markAllRead(Request $request): RedirectResponse
     {
-        Gate::authorize('markAllRead', UserNotification::class);
+        $this->authorizeOfficial($request);
 
         $user = $request->user();
 
@@ -125,6 +130,7 @@ class TanodAlertController extends Controller
         Request $request,
         UserNotification $notification
     ): RedirectResponse {
+        $this->authorizeOfficial($request);
         Gate::authorize('delete', $notification);
         $this->ensureOperationalAlert($notification);
 
@@ -137,9 +143,9 @@ class TanodAlertController extends Controller
         $notification->delete();
 
         $this->recordOperationalActivity(
-            event: 'tanod_alert.deleted',
-            category: 'tanod_alert',
-            description: 'A tanod alert was deleted.',
+            event: 'official_alert.deleted',
+            category: 'official_alert',
+            description: 'A operational alert was deleted.',
             metadata: $auditMetadata,
             request: $request,
         );
@@ -152,15 +158,15 @@ class TanodAlertController extends Controller
 
     public function destroyAll(Request $request): RedirectResponse
     {
-        Gate::authorize('deleteAny', UserNotification::class);
+        $this->authorizeOfficial($request);
 
         $deletedCount = $this->baseAlertQuery($request->user())
             ->delete();
 
         $this->recordOperationalActivity(
-            event: 'tanod_alert.deleted_all',
-            category: 'tanod_alert',
-            description: 'All visible tanod alerts were deleted.',
+            event: 'official_alert.deleted_all',
+            category: 'official_alert',
+            description: 'All visible operational alerts were deleted.',
             metadata: [
                 'deleted_count' => $deletedCount,
             ],
@@ -177,6 +183,11 @@ class TanodAlertController extends Controller
      * Ensure alert endpoints cannot be used to alter another category of the
      * current user's notifications, such as announcements or complaints.
      */
+    private function authorizeOfficial(Request $request): void
+    {
+        abort_unless($request->user()?->isOfficial() && $request->user()->isActive(), 403);
+    }
+
     private function ensureOperationalAlert(UserNotification $notification): void
     {
         $type = strtolower(trim((string) $notification->type));
@@ -192,7 +203,7 @@ class TanodAlertController extends Controller
     {
         /*
         |--------------------------------------------------------------------------
-        | Tanod Alerts Module Rule
+        | Operational Alerts Module Rule
         |--------------------------------------------------------------------------
         |
         | Every query is restricted to the authenticated user's own records.
@@ -340,9 +351,9 @@ class TanodAlertController extends Controller
             'escalation' => 'Escalation',
             'emergency' => 'Emergency',
             'resolved' => 'Resolved',
-            'tanod_task' => 'Tanod Task',
-            'tanod_task_update' => 'Tanod Task Update',
-            'tanod_alert' => 'Tanod Alert',
+            'tanod_task' => 'Legacy Response Task',
+            'tanod_task_update' => 'Legacy Response Task Update',
+            'tanod_alert' => 'Operational Alert',
             'community' => 'Community',
         ];
     }

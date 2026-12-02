@@ -43,10 +43,14 @@ new #[Layout('components.layouts.auth')] class extends Component {
         // Authenticate the password without creating an authenticated session
         // until the second factor is verified for any enrolled account.
         $user = User::query()->where('email', $this->email)->first();
+        if ($user instanceof User && $user->isTanod()) {
+            RateLimiter::hit($this->throttleKey(), 60);
+            throw ValidationException::withMessages(['email' => 'Unable to sign in. Check your email and password, then try again.']);
+        }
         if ($user instanceof User && ! empty($user->mfa_secret)) {
             if (! Auth::validate($credentials)) {
                 RateLimiter::hit($this->throttleKey(), 60);
-                throw ValidationException::withMessages(['email' => __('auth.failed')]);
+                throw ValidationException::withMessages(['email' => 'Unable to sign in. Check your email and password, then try again.']);
             }
 
             // Rotate the pre-auth session ID without rotating its CSRF token.
@@ -64,7 +68,7 @@ new #[Layout('components.layouts.auth')] class extends Component {
 
         if (! Auth::attempt($credentials, $this->remember)) {
             RateLimiter::hit($this->throttleKey(), 60);
-            throw ValidationException::withMessages(['email' => __('auth.failed')]);
+            throw ValidationException::withMessages(['email' => 'Unable to sign in. Check your email and password, then try again.']);
         }
 
         RateLimiter::clear($this->throttleKey());
@@ -99,7 +103,7 @@ new #[Layout('components.layouts.auth')] class extends Component {
         }
 
         $user = User::query()->find((int) $pending['user_id']);
-        if (! $user instanceof User || ! $user->isActive()
+        if (! $user instanceof User || ! $user->isActive() || $user->isTanod()
             || empty($user->mfa_secret)
             || ! app(AdminTotpService::class)->verifyAndConsume($user, $this->mfaCode)) {
             RateLimiter::hit($key, 60);
@@ -151,11 +155,7 @@ new #[Layout('components.layouts.auth')] class extends Component {
 }; ?>
 
 <div>
-<p class="tn21-login-description">
-        Access your account to continue
-    </p>
-
-    <x-auth-session-status
+<x-auth-session-status
         class="text-center"
         :status="session('status')"
     />
@@ -182,7 +182,7 @@ new #[Layout('components.layouts.auth')] class extends Component {
             required
             autofocus
             autocomplete="email"
-            placeholder="Enter your email"
+
         />
 
         <div class="tn21-password-wrap">
@@ -194,7 +194,7 @@ new #[Layout('components.layouts.auth')] class extends Component {
                 name="password"
                 required
                 autocomplete="current-password"
-                :placeholder="__('Enter your password')"
+
                 viewable
             />
 

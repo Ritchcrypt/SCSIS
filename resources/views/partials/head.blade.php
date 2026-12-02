@@ -43,9 +43,13 @@
     rel="stylesheet"
 />
 
+@include('components.website-render-stability')
+
 @vite([
     'resources/css/app.css',
     'resources/js/app.js',
 ])
 
 @fluxAppearance
+    @include('components.website-clean-inputs')
+    @include('components.website-session-notices')

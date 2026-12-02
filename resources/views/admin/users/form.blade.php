@@ -243,7 +243,7 @@
         <p class="mt-2 text-sm text-slate-600">
             {{ $isEdit
                 ? 'Update account information and access level.'
-                : 'Create an account for DERU, official, tanod, or resident users.'
+                : 'Create an account for DERU, official, or resident users.'
             }}
         </p>
     </div>
@@ -299,7 +299,7 @@
 
             <div class="rounded-2xl border border-slate-200 bg-slate-50 p-5">
                 <div class="flex flex-col gap-5 sm:flex-row sm:items-center">
-                    <div class="flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-white">
+                    <div class="flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-full bg-transparent">
                         @if ($profilePhotoUrl)
                             <img src="{{ $profilePhotoUrl }}"
                                  alt="{{ $userRecord->name ?? 'User' }} profile photo"
@@ -328,13 +328,7 @@
                                accept="image/jpeg,image/png,image/webp"
                                class="block w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm shadow-sm file:mr-4 file:rounded-lg file:border-0 file:bg-blue-50 file:px-4 file:py-2 file:text-sm file:font-bold file:text-blue-700 hover:file:bg-blue-100 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100">
 
-                        <p class="mt-2 text-xs text-slate-500">
-                            Accepted formats: JPG, PNG, or WEBP. Maximum size: 5 MB.
-
-                            @if ($isEdit && $profilePhotoUrl)
-                                Uploading a new image will replace the current profile picture.
-                            @endif
-                        </p>
+                        <p class="mt-2 text-xs text-slate-500">JPG, PNG, WEBP · Max 5 MB</p>
 
                         @error('profile_photo')
                             <p class="mt-2 text-sm font-medium text-red-600">
@@ -398,7 +392,7 @@
                            type="text"
                            name="contact_number"
                            value="{{ old('contact_number', $userRecord->contact_number ?? '') }}"
-                           placeholder="Example: 09123456789"
+
                            class="w-full rounded-xl border border-slate-300 px-4 py-2.5 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100">
 
                     @error('contact_number')
@@ -418,7 +412,7 @@
                            type="text"
                            name="address"
                            value="{{ old('address', $userRecord->address ?? '') }}"
-                           placeholder="Enter complete address"
+
                            class="w-full rounded-xl border border-slate-300 px-4 py-2.5 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100">
 
                     @error('address')
@@ -459,10 +453,7 @@
                         @endforeach
                     </select>
 
-                    <p class="mt-2 text-xs text-slate-500">
-                        Current residential barangay. Used for barangay-targeted
-                        announcements, community notices, and related messages.
-                    </p>
+
 
                     @error('barangay_id')
                         <p class="mt-2 text-sm font-medium text-red-600">
@@ -481,6 +472,9 @@
                             name="role"
                             required
                             class="w-full rounded-xl border border-slate-300 px-4 py-2.5 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100">
+                        @if (($userRecord->role ?? '') === 'tanod')
+                            <option value="" disabled @selected(!array_key_exists(old('role', ''), $roles))>Retired account — select replacement role deliberately</option>
+                        @endif
                         @foreach ($roles as $value => $label)
                             <option value="{{ $value }}"
                                 @selected(
@@ -562,12 +556,10 @@
                            name="password"
                            autocomplete="new-password"
                            required
-                           placeholder="At least 12 characters with uppercase, lowercase, number, and symbol"
+
                            class="w-full rounded-xl border border-slate-300 px-4 py-2.5 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100">
 
-                    <p class="mt-2 text-xs text-slate-500">
-                        Use a unique initial password that satisfies the TabangNow password policy. The user can later change it from their profile.
-                    </p>
+
 
                     @error('password')
                         <p class="mt-2 text-sm font-medium text-red-600">
@@ -803,7 +795,7 @@
                     @else
                         @if ((int) auth()->id() === (int) $userRecord->id)
                             <span class="text-xs text-slate-500">
-                                Your signed-in administrator account cannot be deleted from User Management. Use My Profile for personal account settings.
+                                Your signed-in DERU account cannot be deleted from User Management. Use My Profile for personal account settings.
                             </span>
                         @endif
                     @endcan

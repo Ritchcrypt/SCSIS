@@ -10,13 +10,13 @@ use Tests\TestCase;
  */
 final class DashboardWelcomeBannerContractTest extends TestCase
 {
-    public function test_banner_is_inserted_below_hamburger_header_on_four_dashboards_only(): void
+    public function test_banner_is_inserted_below_hamburger_header_on_three_dashboards_only(): void
     {
         $layout = file_get_contents(resource_path('views/layouts/admin.blade.php'));
         $this->assertNotFalse($layout);
 
         $this->assertStringContainsString(
-            "request()->routeIs('admin.dashboard', 'official.dashboard', 'tanod.dashboard', 'resident.dashboard')",
+            "request()->routeIs('admin.dashboard', 'official.dashboard', 'resident.dashboard')",
             $layout
         );
         $this->assertStringContainsString(

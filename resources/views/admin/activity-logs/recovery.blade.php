@@ -13,7 +13,7 @@
                 Deleted Data Recovery
             </h2>
             <p class="mt-2 max-w-3xl text-sm text-slate-600">
-                Restore supported application records deleted through TabangNow. Recovery snapshots are private and available only to active administrators.
+                Restore supported application records deleted through TabangNow. Recovery snapshots are private and available only to active DERU accounts.
             </p>
         </div>
 
@@ -79,7 +79,7 @@
                        type="search"
                        value="{{ $filters['search'] }}"
                        maxlength="200"
-                       placeholder="Record label, deleted by, or original ID"
+
                        class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100">
             </div>
 
@@ -146,7 +146,7 @@
                             <td class="px-5 py-4 font-mono text-xs">#{{ $record->resource_id }}</td>
                             <td class="px-5 py-4">
                                 <div class="font-semibold text-slate-900">{{ $record->deleted_by_name ?: 'Unknown user' }}</div>
-                                <div class="mt-1 text-xs text-slate-500">{{ $record->deleted_by_role ? \Illuminate\Support\Str::headline($record->deleted_by_role) : 'Unknown role' }}</div>
+                                <div class="mt-1 text-xs text-slate-500">{{ $record->deleted_by_role ? \App\Support\WebsiteRoleLabel::format($record->deleted_by_role) : 'Unknown role' }}</div>
                             </td>
                             <td class="px-5 py-4 whitespace-nowrap">
                                 {{ $record->deleted_at?->format('M d, Y g:i A') }}

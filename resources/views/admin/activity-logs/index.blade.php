@@ -16,8 +16,8 @@
 
             <p class="mt-2 max-w-3xl text-sm text-slate-600">
                 Review authentication, account-management, incident, complaint,
-                tanod, announcement, configuration, and security events.
-                Individual activity records are read-only. Administrators may permanently clear the complete audit trail.
+                response task, announcement, configuration, and security events.
+                Individual activity records are read-only. DERU may permanently clear the complete audit trail.
             </p>
         </div>
 
@@ -96,7 +96,7 @@
                        type="search"
                        value="{{ $filters['search'] }}"
                        maxlength="200"
-                       placeholder="Actor, event, description, route, or IP"
+
                        class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100">
             </div>
 

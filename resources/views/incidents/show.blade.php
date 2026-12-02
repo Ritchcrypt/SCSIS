@@ -29,7 +29,7 @@
     |--------------------------------------------------------------------------
     | Route Prefix Resolver
     |--------------------------------------------------------------------------
-    | Keeps the page compatible with admin, official, tanod, and resident routes.
+    | Keeps the page compatible with admin, official, and resident routes.
     */
 
     $rawRole = data_get(auth()->user(), 'role', 'admin');
@@ -40,7 +40,7 @@
         $role = strtolower((string) $rawRole);
     }
 
-    $allowedRoles = ['admin', 'official', 'tanod', 'resident'];
+    $allowedRoles = ['admin', 'official', 'resident'];
     $routePrefix = in_array($role, $allowedRoles, true) ? $role . '.' : 'admin.';
 
     $indexRouteName = Route::has($routePrefix . 'incidents.index')
@@ -274,9 +274,9 @@ $barangayMapUrl = Route::has('admin.map.index')
         ?? collect();
 $canUpdateIncident = $updateStatusUrl
     && auth()->check()
-    && in_array($role, ['admin', 'official', 'tanod'], true);
+    && in_array($role, ['admin', 'official'], true);
 
-$canAssignResponder = $role === 'admin';
+$canAssignResponder = in_array($role, ['admin', 'official', 'dao'], true);
 $canAssessSeverity = in_array(
     $role,
     ['admin', 'official', 'dao'],
@@ -724,6 +724,19 @@ $agencyOptions = $agencyOptions ?? [
                                 </p>
                             @enderror
                         </div>
+                        @if ($canAssignResponder)
+                            <div>
+                                <label for="assigned_to" class="mb-2 block text-sm font-semibold text-slate-700">Response official</label>
+                                <select id="assigned_to" name="assigned_to" class="w-full rounded-xl border border-slate-300 px-4 py-2.5 text-sm">
+                                    <option value="keep" @selected(old('assigned_to', 'keep') === 'keep')>Keep current assignment</option>
+                                    <option value="" @selected(old('assigned_to') === '')>Unassigned</option>
+                                    @foreach ($responders as $responder)
+                                        <option value="{{ $responder->id }}" @selected((string)old('assigned_to', 'keep') === (string)$responder->id)>{{ $responder->user?->name ?? 'Official' }}</option>
+                                    @endforeach
+                                </select>
+                                @error('assigned_to') <p class="mt-2 text-sm text-red-600">{{ $message }}</p> @enderror
+                            </div>
+                        @endif
                         @if ($canAssessSeverity)
                             <div>
                                 <label for="priority" class="mb-2 block text-sm font-semibold text-slate-700">
@@ -838,7 +851,7 @@ $agencyOptions = $agencyOptions ?? [
                                 id="reason"
                                 name="reason"
                                 rows="4"
-                                placeholder="Explain why this incident needs escalation..."
+
                                 class="w-full rounded-xl border border-slate-300 px-4 py-2.5 text-sm text-slate-800 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                             >{{ old('reason') }}</textarea>
 

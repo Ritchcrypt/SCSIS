@@ -16,6 +16,17 @@ return [
 
     'policies' => [
 
+        'announcement_photo' => [
+            'disk' => 'local',
+            'directory' => 'announcements/photos',
+            'max_kilobytes' => 10240,
+            'allowed_extensions' => ['jpg', 'jpeg', 'png', 'webp'],
+            'allowed_mime_types' => ['image/jpeg', 'image/png', 'image/webp'],
+            'max_width' => 8000,
+            'max_height' => 8000,
+            'max_pixels' => 40000000,
+        ],
+
         'incident_evidence' => [
             'disk' => 'local',
             'directory' => 'incidents/evidence',
@@ -132,6 +143,11 @@ return [
 
 
         // Public login-page image, stored privately and read through a fixed route.
+        'sidebar_background' => [
+            'disk'=>'local', 'directory'=>'sidebar-background', 'max_kilobytes'=>5120,
+            'allowed_extensions'=>['jpg','jpeg','png','webp'], 'allowed_mime_types'=>['image/jpeg','image/png','image/webp'],
+            'max_width'=>4096, 'max_height'=>4096, 'max_pixels'=>16000000,
+        ],
         'auth_background' => [
             'disk' => 'local',
             'directory' => 'auth-background',
@@ -172,6 +188,7 @@ return [
         'incidents/evidence',
         'resident-complaints',
         'profile-photos',
+        'announcements/photos',
     ],
 
     'legacy_read_disks' => [

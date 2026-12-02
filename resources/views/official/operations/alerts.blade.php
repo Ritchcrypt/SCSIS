@@ -1,12 +1,9 @@
 @extends('layouts.admin')
 
 @section('content')
+<a href="{{ route('official.tasks.index') }}" class="mb-4 inline-flex rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 text-sm font-semibold text-blue-700">Response tasks: {{ $pendingTaskCount }} pending assignments</a>
 @php
-    $routePrefix = match (true) {
-        request()->routeIs('tanod.*') => 'tanod.',
-        request()->routeIs('official.*') => 'official.',
-        default => 'admin.',
-    };
+    $routePrefix = 'official.';
 
     $formatAppDateTime = function ($dateTime) {
         if (! $dateTime) {
@@ -22,7 +19,7 @@
 
     /*
     |--------------------------------------------------------------------------
-    | Tanod Alert Display Types
+    | Operational Alert Display Types
     |--------------------------------------------------------------------------
     | Real announcements and calamity notices are excluded by the controller.
     | This list only controls how operational alert types are labeled here.
@@ -108,37 +105,37 @@
             'border' => 'border-emerald-200',
         ],
         'tanod_task' => [
-            'label' => 'Tanod Task',
+            'label' => 'Response Task',
             'icon' => '📋',
             'badge' => 'bg-cyan-100 text-cyan-700',
             'border' => 'border-cyan-200',
         ],
         'tanod_task_assigned' => [
-            'label' => 'Tanod Task',
+            'label' => 'Response Task',
             'icon' => '📋',
             'badge' => 'bg-cyan-100 text-cyan-700',
             'border' => 'border-cyan-200',
         ],
         'task_assigned' => [
-            'label' => 'Tanod Task',
+            'label' => 'Response Task',
             'icon' => '📋',
             'badge' => 'bg-cyan-100 text-cyan-700',
             'border' => 'border-cyan-200',
         ],
         'tanod_task_update' => [
-            'label' => 'Tanod Task Update',
+            'label' => 'Response Task Update',
             'icon' => '📋',
             'badge' => 'bg-cyan-100 text-cyan-700',
             'border' => 'border-cyan-200',
         ],
         'task_update' => [
-            'label' => 'Tanod Task Update',
+            'label' => 'Response Task Update',
             'icon' => '📋',
             'badge' => 'bg-cyan-100 text-cyan-700',
             'border' => 'border-cyan-200',
         ],
         'tanod_alert' => [
-            'label' => 'Tanod Alert',
+            'label' => 'Operational Alert',
             'icon' => '🔔',
             'badge' => 'bg-slate-100 text-slate-700',
             'border' => 'border-slate-200',
@@ -158,7 +155,7 @@
     ];
 
     $fallbackStyle = [
-        'label' => 'Tanod Alert',
+        'label' => 'Operational Alert',
         'icon' => '🔔',
         'badge' => 'bg-slate-100 text-slate-700',
         'border' => 'border-slate-200',
@@ -169,7 +166,7 @@
     <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
             <h1 class="text-2xl font-bold text-slate-900">
-                Tanod Alert Notifications
+                Operational Alerts
             </h1>
 
             <p class="mt-1 text-sm text-slate-500">
@@ -179,7 +176,7 @@
 
         <div class="flex flex-wrap items-center justify-start gap-3 lg:justify-end">
             <form method="POST"
-                  action="{{ route($routePrefix . 'tanod-alerts.read-all') }}"
+                  action="{{ route($routePrefix . 'alerts.read-all') }}"
                   class="m-0">
                 @csrf
                 @method('PATCH')
@@ -202,7 +199,7 @@
             </form>
 
             <form method="POST"
-      action="{{ route($routePrefix . 'tanod-alerts.destroy-all') }}"
+      action="{{ route($routePrefix . 'alerts.destroy-all') }}"
       class="m-0">
                 @csrf
                 @method('DELETE')
@@ -230,7 +227,7 @@
             </form>
 
             <form method="GET"
-                  action="{{ route($routePrefix . 'tanod-alerts.index') }}"
+                  action="{{ route($routePrefix . 'alerts.index') }}"
                   class="m-0">
                 <select id="type"
                         name="type"
@@ -335,7 +332,7 @@ $style = $typeStyles[$type] ?? $fallbackStyle;
                             @endif
                         @else
                             <form method="POST"
-                                  action="{{ route($routePrefix . 'tanod-alerts.acknowledge', $alert) }}"
+                                  action="{{ route($routePrefix . 'alerts.acknowledge', $alert) }}"
                                   class="m-0">
                                 @csrf
                                 @method('PATCH')
@@ -348,7 +345,7 @@ $style = $typeStyles[$type] ?? $fallbackStyle;
                         @endif
 
                         <form method="POST"
-      action="{{ route($routePrefix . 'tanod-alerts.destroy', $alert) }}"
+      action="{{ route($routePrefix . 'alerts.destroy', $alert) }}"
       class="m-0">
                             @csrf
                             @method('DELETE')
@@ -388,7 +385,7 @@ $style = $typeStyles[$type] ?? $fallbackStyle;
                 </h2>
 
                 <p class="mt-2 text-sm text-slate-500">
-                    There are no tanod alerts for the selected filter yet.
+                    There are no operational alerts for the selected filter yet.
                 </p>
             </div>
         @endforelse

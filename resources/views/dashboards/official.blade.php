@@ -42,30 +42,8 @@
 
     $criticalIncidents = (int) $criticalIncidents;
 
-    $tanodOnDuty = data_get($summary, 'tanod_on_duty');
-
-    if (
-        $tanodOnDuty === null
-        && \Illuminate\Support\Facades\Schema::hasTable('tanod_profiles')
-        && \Illuminate\Support\Facades\Schema::hasColumn('tanod_profiles', 'duty_status')
-    ) {
-        $tanodOnDuty = \Illuminate\Support\Facades\DB::table('tanod_profiles')
-            ->where('duty_status', 'on_duty')
-            ->count();
-    }
-
-    $tanodOnDuty = (int) $tanodOnDuty;
+    $officialOnDuty = \App\Services\OfficialWorkService::onDutyCount();
 @endphp
-
-<div class="mb-8">
-    <h1 class="text-3xl font-bold tracking-tight text-slate-900">
-        Official Dashboard
-    </h1>
-
-    <p class="mt-1 text-slate-600">
-        Dao, Capiz — Community Safety Overview
-    </p>
-</div>
 
 <section class="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-5">
     <a href="{{ route('official.incidents.index') }}" class="group block cursor-pointer rounded-2xl border border-blue-300 bg-white p-6 shadow-sm transition-all duration-200 ease-out hover:-translate-y-1 hover:border-blue-500 hover:shadow-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-blue-400">
@@ -124,19 +102,19 @@
         </p>
     </a>
 
-    <a href="{{ route('official.tanods.index') }}" class="group block cursor-pointer rounded-2xl border border-violet-300 bg-white p-6 shadow-sm transition-all duration-200 ease-out hover:-translate-y-1 hover:border-violet-500 hover:shadow-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-violet-400">
+    <div class="tn-duty-monitor group block rounded-2xl border border-violet-300 bg-white p-6 shadow-sm transition-all duration-200 ease-out hover:-translate-y-1 hover:border-violet-500 hover:shadow-lg">
         <div class="mb-5 flex h-12 w-12 items-center justify-center rounded-xl bg-slate-100 text-blue-950">
             👥
         </div>
 
         <p class="text-4xl font-bold text-slate-900">
-            {{ $tanodOnDuty }}
+            {{ $officialOnDuty }}
         </p>
 
         <p class="mt-2 text-sm font-medium text-slate-600">
-            Tanod On Duty
+            Officials On Duty
         </p>
-    </a>
+    </div>
 </section>
 
 <section class="mt-8">

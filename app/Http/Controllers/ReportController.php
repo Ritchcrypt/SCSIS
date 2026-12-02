@@ -46,32 +46,220 @@ class ReportController extends Controller
     ];
 
 
+    private const LIVE_CATEGORIES = [
+        'incidents' => 'All Incidents',
+        'active' => 'Active Incidents',
+        'critical' => 'Critical Incidents',
+        'resolved' => 'Resolved Incidents',
+        'distress' => 'Distress Signals / SOS',
+        'feedback' => 'Resident Feedback',
+        'duty' => 'Officials On Duty',
+    ];
+
     public function index(Request $request): View
     {
-        Gate::authorize('viewReports');
-
-        $data =
-            $this->websiteReportData(
-                $request
-            );
-
-        $data[
-            'metricSelectionUrls'
-        ] =
-            $this->metricSelectionUrls(
-                $data
-            );
-
-        return view(
-            'reports.index',
-            $data
-        );
+        Gate::authorize('viewWebsiteReports');
+        return view('reports.live', $this->liveWebsiteReportData($request));
     }
 
+    /** Live web report records only. No archived payloads or report snapshots. */
+    private function liveWebsiteReportData(Request $request): array
+    {
+        // Invalid bookmarked GET periods safely fall back to the default range.
+        // PDF POSTs remain strict: never silently broaden an export's date range.
+        if ($request->isMethod('GET') && !in_array($request->query('period', 'week'), ['today', 'week', 'month', 'year', 'custom'], true)) {
+            $request->query->set('period', 'week');
+        }
+        $filters = $request->validate([
+            'period' => ['nullable', 'in:today,week,month,year,custom'],
+            'categories' => ['sometimes', 'array', 'max:7'],
+            'categories.*' => ['string', 'distinct', \Illuminate\Validation\Rule::in(array_keys(self::LIVE_CATEGORIES))],
+            'q' => ['nullable', 'string', 'max:120'],
+            'metric' => ['nullable', 'string', 'max:30'],
+            'date_from' => ['nullable', 'string', 'max:10'],
+            'date_to' => ['nullable', 'string', 'max:10'],
+        ]);
+        // Ignore stale custom date inputs when a preset is selected.
+        $period = $filters['period'] ?? 'week';
+        $rangeRequest = $request->duplicate($period === 'custom'
+            ? ['period' => $period, 'date_from' => $filters['date_from'] ?? '', 'date_to' => $filters['date_to'] ?? '']
+            : ['period' => $period]);
+        [$period, $start, $end, $label, $custom] = $this->resolveReportRange($rangeRequest);
+        $categories = $filters['categories'] ?? [];
+        // Keep bookmarked metric URLs meaningful without bringing back retired cards.
+        if (!$categories && isset($filters['metric'])) {
+            $legacy = ['total'=>'incidents', 'active'=>'active', 'critical'=>'critical', 'resolved'=>'resolved', 'distress'=>'distress', 'tanod'=>'duty'];
+            if (isset($legacy[$filters['metric']])) $categories = [$legacy[$filters['metric']]];
+        }
+        $want = fn (string $category): bool => !$categories || in_array($category, $categories, true);
+        $rows = collect();
+        $terminal = ['resolved', 'closed', 'completed'];
+        $inactive = [...$terminal, 'cancelled', 'canceled', 'rejected'];
+        if ($want('incidents') || $want('active') || $want('critical') || $want('resolved')) {
+            foreach ($this->incidentMetricRecords($start, $end, 'total') as $row) {
+                $status = strtolower(trim($row['status']));
+                $active = !in_array($status, $inactive, true);
+                $critical = $active && strtolower(trim($row['severity'])) === 'critical';
+                if (!$want('incidents') && !($want('active') && $active) && !($want('critical') && $critical) && !($want('resolved') && in_array($status, $terminal, true))) continue;
+                $rows->push($row);
+            }
+        }
+        if ($want('distress') && Schema::hasTable('mobile_emergency_alerts')) {
+            $sosRows = $this->distressMetricRecords($start, $end);
+            $ids = array_map(fn($row)=>(int) substr($row['record_key'], strlen('distress:')), $sosRows);
+            $alerts = MobileEmergencyAlert::query()->whereIn('id', $ids)->get(['id','emergency_details','reporter_name'])->keyBy('id');
+            foreach ($sosRows as $row) {
+                $alert = $alerts->get((int) substr($row['record_key'], strlen('distress:')));
+                if (!$alert) continue;
+                $row['preview_description'] = $alert->emergency_details ?: '—';
+                if (trim((string) $alert->reporter_name) !== '') {
+                    $row['preview_reporter'] = $alert->reporter_name;
+                    $row['title'] = $row['preview_reference'].' - '.$alert->reporter_name;
+                }
+                $rows->push($row);
+            }
+        }
+        if ($want('feedback') && Schema::hasTable('resident_complaints')) {
+            foreach (ResidentComplaint::query()->with('resident:id,name')
+                ->whereRaw('COALESCE(submitted_at, created_at) BETWEEN ? AND ?', [$start, $end])->get() as $feedback) {
+                $date = $feedback->submitted_at ?? $feedback->created_at;
+                $ref = 'FB-'.str_pad((string) $feedback->id, 6, '0', STR_PAD_LEFT);
+                $rows->push([
+                    'record_key'=>'feedback:'.$feedback->id, 'category'=>'Resident Feedback',
+                    'title'=>$ref.' - '.($feedback->feedback_subject ?: $feedback->feedbackTypeLabel()),
+                    'type'=>$feedback->feedbackCategoryLabel(), 'severity'=>'—',
+                    'barangay'=>$feedback->complaint_address ?: '—', 'status'=>$feedback->statusLabel(),
+                    'datetime'=>$this->formatDateTime($date), 'preview_reference'=>$ref,
+                    'preview_description'=>$feedback->complaint_description ?: '—',
+                    'preview_reporter'=>$feedback->complainant_name ?: ($feedback->resident?->name ?? '—'),
+                    'preview_updated_at'=>$this->formatDateTime($feedback->updated_at),
+                ]);
+            }
+        }
+        // Current roster has no historic duty interval ledger. Never invent prior attendance.
+        $dutyRequested = $want('duty');
+        $dutyAvailable = $end->gte(now()->startOfDay()) && Schema::hasTable('official_work_duty');
+        if ($dutyRequested && $dutyAvailable) {
+            $observed = now();
+            $duty = DB::table('official_work_duty as d')->join('users as u','u.id','=','d.user_id')
+                ->leftJoin('barangays as b','b.id','=','d.barangay_id')
+                ->where('d.on_duty', true)->whereIn('d.user_id', \App\Services\OfficialWorkService::activeOfficials()->select('id'))
+                ->select('d.user_id','u.name','b.barangay_name','d.updated_at')->get();
+            foreach ($duty as $person) {
+                $rows->push([
+                    'record_key'=>'duty:'.$person->user_id, 'category'=>'Officials On Duty',
+                    'title'=>$person->name, 'type'=>'Official', 'severity'=>'—', 'barangay'=>$person->barangay_name ?? '—',
+                    'status'=>'On duty', 'datetime'=>$this->formatDateTime($observed), 'preview_observed_at'=>$this->formatDateTime($observed),
+                    'preview_reference'=>'Official #'.$person->user_id, 'preview_reporter'=>$person->name,
+                    'preview_description'=>'—',
+                    'preview_updated_at'=>$this->formatDateTime($person->updated_at),
+                ]);
+            }
+        }
+        $q = trim($filters['q'] ?? '');
+        if ($q !== '') {
+            $rows = $rows->filter(fn ($row) => mb_stripos(implode(' ', array_map(fn ($v) => is_scalar($v) ? (string) $v : '', $row)), $q) !== false);
+        }
+        $rows = $rows->unique('record_key')->sortByDesc(function ($row) {
+            try { return Carbon::parse($row['datetime'])->timestamp; } catch (\Throwable) { return 0; }
+        })->values();
+        $navigation = ['period'=>$period];
+        if ($custom) $navigation += ['date_from'=>$start->toDateString(), 'date_to'=>$end->toDateString()];
+        if ($categories) $navigation['categories'] = $categories;
+        if ($q !== '') $navigation['q'] = $q;
+        return [
+            'period'=>$period, 'periodLabel'=>$label, 'dateFrom'=>$start->toDateString(), 'dateTo'=>$end->toDateString(),
+            'categories'=>$categories, 'categoryOptions'=>self::LIVE_CATEGORIES, 'q'=>$q, 'navigation'=>$navigation,
+            'records'=>$rows, 'reportPrefix'=>$request->user()->isAdmin() ? 'admin' : 'official', 'generatedBy'=>$request->user()->name, 'generatedAt'=>now(),
+            'dutyRequested'=>$dutyRequested, 'dutyAvailable'=>$dutyAvailable,
+        ];
+    }
 
+    public function exportLivePdf(Request $request)
+    {
+        Gate::authorize('viewWebsiteReports');
+        $input = $request->validate([
+            'mode'=>['nullable','in:preview,download,preview_selected,download_selected,preview_all,download_all'],
+            'selected'=>['nullable','array','max:500'],
+            'selected.*'=>['string','distinct','regex:/^(incident|distress|feedback|duty):[1-9][0-9]*$/'],
+            'preview_record'=>['nullable','string','regex:/^(incident|distress|feedback|duty):[1-9][0-9]*$/'],
+            'download_record'=>['nullable','string','regex:/^(incident|distress|feedback|duty):[1-9][0-9]*$/'],
+        ]);
+        $data = $this->liveWebsiteReportData($request);
+        $mode = $input['mode'] ?? 'download_selected';
+        // The two-button website form uses checked rows when present, otherwise all matches.
+        // Preserve the explicit legacy modes for callers that already use them.
+        if (in_array($mode, ['preview', 'download'], true)) {
+            $mode .= empty($input['selected']) ? '_all' : '_selected';
+        }
+        $single = $input['preview_record'] ?? $input['download_record'] ?? null;
+        $preview = isset($input['preview_record']) || (!$single && str_starts_with($mode, 'preview_'));
+        if ($single || str_ends_with($mode, '_selected')) {
+            $keys = $single ? [$single] : ($input['selected'] ?? []);
+            $data['records'] = $data['records']->whereIn('record_key', $keys)->values();
+            if (count($keys) !== $data['records']->count()) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['selected'=>'A selected record no longer exists or no longer matches the filters. Refresh the report.']);
+            }
+        }
+        if ($data['records']->isEmpty() || $data['records']->count() > 500) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['selected'=>'Select 1–500 current records or narrow the date range.']);
+        }
+        // One rendering pipeline for individual, selected and overall website reports.
+        // Legacy API and individual mobile PDF endpoints remain unchanged.
+        $data['records'] = $this->enrichWebsiteExport($data['records']);
+        $data['exportScope'] = $single ? 'Individual record' : (str_ends_with($mode, '_selected') ? 'Selected records' : 'All matching records');
+        try {
+            $bytes = Pdf::loadView('reports.live-pdf', $data)->setPaper('a4', 'portrait')->output();
+            if (!is_string($bytes) || !str_starts_with($bytes, '%PDF-') || !str_contains(substr($bytes, -2048), '%%EOF')) {
+                throw new \RuntimeException('Invalid PDF output.');
+            }
+        } catch (\Throwable $exception) {
+            report($exception);
+            abort(500, 'Unable to generate the PDF. Please retry or contact DERU.');
+        }
+        $name = 'tabangnow-report-'.now()->format('Ymd-His').'.pdf';
+        return response($bytes, 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => ($preview ? 'inline' : 'attachment').'; filename="'.$name.'"',
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
 
-
-
+    private function enrichWebsiteExport(\Illuminate\Support\Collection $rows): \Illuminate\Support\Collection
+    {
+        return $rows->map(function (array $row): array {
+            [$kind, $id] = explode(':', $row['record_key'], 2);
+            $details = [];
+            if ($kind === 'incident') {
+                $incident = Incident::query()->findOrFail($id);
+                Gate::authorize('view', $incident);
+                $details = ['Persons involved'=>$row['preview_persons_involved'] ?? '—', 'Location'=>$row['preview_location'] ?? '—',
+                    'Coordinates'=>$row['preview_coordinates'] ?? '—', 'Reported at'=>$row['preview_reported_at'] ?? '—'];
+                $row['attachments'] = $this->specificIncidentEvidenceRecords($incident)->map(fn ($item) => [
+                    'name' => $item['name'] ?? $item['file_name'] ?? $item['filename'] ?? 'Evidence attachment',
+                    'size' => $item['size'] ?? $item['file_size'] ?? '—',
+                ])->all();
+                $row['response_tasks'] = $this->specificIncidentOfficialTaskRecords($incident)->all();
+            } elseif ($kind === 'distress') {
+                $alert = MobileEmergencyAlert::query()->findOrFail($id);
+                $r = $this->specificSosReportData($alert)['sosReport'];
+                $details = ['Source'=>$r['source'], 'Location accuracy'=>$r['accuracy'], 'Latitude'=>$r['latitude'],
+                    'Longitude'=>$r['longitude'], 'Acknowledged by'=>$r['acknowledged_by'], 'Acknowledged at'=>$r['acknowledged_at'],
+                    'Resolved by'=>$r['resolved_by'], 'Resolved at'=>$r['resolved_at']];
+            } elseif ($kind === 'feedback') {
+                $feedback = ResidentComplaint::query()->findOrFail($id);
+                Gate::authorize('view', $feedback);
+                $details = ['Feedback type'=>$feedback->feedbackTypeLabel()];
+                $row['attachments'] = $this->specificComplaintProofRecords($feedback)->map(fn ($item) => [
+                    'name' => $item['name'] ?? $item['file_name'] ?? $item['filename'] ?? 'Resolution proof',
+                    'size' => $item['size'] ?? $item['file_size'] ?? '—',
+                ])->all();
+            }
+            $row['extra_details'] = $details;
+            return $row;
+        });
+    }
 
 
     /**
@@ -776,7 +964,7 @@ public function downloadIncidentPdf(
                 'updated_at' => $this->formatDateTime($incident->updated_at),
             ],
             'evidenceRecords' => $this->specificIncidentEvidenceRecords($incident),
-            'tanodTaskRecords' => $this->specificIncidentTanodTaskRecords($incident),
+            'tanodTaskRecords' => $this->specificIncidentTanodTaskRecords($incident)->concat($this->specificIncidentOfficialTaskRecords($incident)),
         ];
     }
 
@@ -1491,6 +1679,26 @@ public function downloadIncidentPdf(
         return collect();
     }
 
+    private function specificIncidentOfficialTaskRecords(Incident $incident)
+    {
+        if (! Schema::hasTable('official_work_tasks') || ! Schema::hasTable('official_work_responses')) {
+            return collect();
+        }
+        return DB::table('official_work_tasks')->where('incident_id', $incident->id)->latest()->get()->map(function ($task) {
+            $responses = DB::table('official_work_responses as r')->leftJoin('users as u', 'u.id', '=', 'r.user_id')->where('r.task_id', $task->id)->select('r.*', 'u.name as responder_name')->get();
+            return [
+                'task_id' => $task->id, 'title' => 'Official: '.$task->title,
+                'status' => ucfirst($task->status), 'created_at' => $this->formatDateTime($task->created_at),
+                'responses' => $responses->map(fn ($r) => [
+                    'responder_name' => $r->responder_name ?? 'Former account',
+                    'response_status' => ucfirst($r->response_status),
+                    'response_note' => $r->response_note ?: '—',
+                    'responded_at' => $this->formatDateTime($r->responded_at),
+                ]),
+            ];
+        });
+    }
+
     private function specificIncidentTanodTaskRecords(Incident $incident)
     {
         if (
@@ -1512,7 +1720,7 @@ public function downloadIncidentPdf(
                 return [
                     'task_id' => $task->id,
                     'title' => $task->title
-                        ?: 'Tanod Task #' . $task->id,
+                        ?: 'Legacy task #' . $task->id,
                     'status' => ucfirst(str_replace(
                         '_',
                         ' ',
@@ -1526,7 +1734,7 @@ public function downloadIncidentPdf(
                             return [
                                 'responder_name' => $response->user?->name
                                     ?? $response->employee?->user?->name
-                                    ?? 'Tanod responder',
+                                    ?? 'Legacy responder',
                                 'response_status' => ucfirst(str_replace(
                                     '_',
                                     ' ',
@@ -2162,7 +2370,7 @@ public function downloadIncidentPdf(
             'distress' =>
                 'Distress Signals / SOS',
             'tanod' =>
-                'Tanod On Duty',
+                'Legacy Response Duty',
             default =>
                 'Total Incidents',
         };
@@ -2752,7 +2960,7 @@ public function downloadIncidentPdf(
                             ),
 
                         'category' =>
-                            'Tanod On Duty',
+                            'Legacy Response Duty',
 
                         'title' =>
                             $name,
@@ -2777,13 +2985,13 @@ public function downloadIncidentPdf(
                             $asOf,
 
                         'preview_reference' =>
-                            'Tanod roster record',
+                            'Legacy roster record',
 
                         'preview_category' =>
-                            'Tanod Duty',
+                            'Legacy Response Duty',
 
                         'preview_description' =>
-                            'Current Tanod roster duty status recorded by TabangNow.',
+                            'Legacy roster duty status retained for mobile compatibility.',
 
                         'preview_persons_involved' =>
                             $name,

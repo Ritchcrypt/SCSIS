@@ -144,7 +144,7 @@
                 <div>
                     <h2 class="text-lg font-black text-slate-900">Barangay Response & Action Evidence</h2>
                     <p class="mt-1 text-sm text-slate-500">
-                        Admins and officials can document what was done so the resident can see the response and action taken.
+                        DERU and officials can document what was done so the resident can see the response and action taken.
                     </p>
                 </div>
 
@@ -170,7 +170,7 @@
                                 <textarea id="proof_note"
                                           name="proof_note"
                                           rows="3"
-                                          placeholder="Explain how staff responded and what action was taken."
+
                                           class="w-full resize-none rounded-xl border border-slate-200 px-4 py-3 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100">{{ old('proof_note') }}</textarea>
                             </div>
                         </div>
@@ -240,7 +240,7 @@
                 <div class="rounded-2xl border border-red-200 bg-red-50 p-6">
                     <h2 class="text-lg font-black text-red-800">Delete Feedback</h2>
                     <p class="mt-2 text-sm leading-6 text-red-700">
-                        This removes the feedback, supporting picture, response/action evidence, and related notifications. Deleted feedback is covered by the admin recovery feature.
+                        This removes the feedback, supporting picture, response/action evidence, and related notifications. Deleted feedback is covered by the DERU recovery feature.
                     </p>
                     <form method="POST" action="{{ $destroyUrl }}" class="mt-5">
                         @csrf

@@ -231,7 +231,7 @@ class FirebasePushService
         };
     }
 
-    private function resolveAlertTier(UserNotification $notification): string
+    public function resolveAlertTier(UserNotification $notification): string
     {
         $type = strtolower(trim((string) ($notification->type ?? 'notification')));
         $sourceId = $notification->source_id !== null

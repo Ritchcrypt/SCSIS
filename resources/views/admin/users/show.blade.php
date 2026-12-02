@@ -60,7 +60,7 @@
                 <div class="absolute -bottom-12 -left-12 h-36 w-36 rounded-full bg-blue-400/20"></div>
 
                 <div class="relative flex h-full flex-col items-center justify-center text-center">
-                    <div class="rounded-full bg-white/20 p-1.5 shadow-xl ring-1 ring-white/30">
+                    <div class="rounded-full overflow-hidden">
                         <div class="flex h-36 w-36 items-center justify-center overflow-hidden rounded-full bg-white">
                             @if ($profilePhotoUrl)
                                 <img src="{{ $profilePhotoUrl }}"
@@ -161,9 +161,7 @@
                     Resident Age Verification
                 </h2>
 
-                <p class="mt-1 text-sm text-slate-500">
-                    Age is calculated automatically from the date of birth submitted during resident registration.
-                </p>
+
             </div>
 
             <div class="grid gap-4 p-6 md:grid-cols-2 xl:grid-cols-4">
@@ -213,7 +211,7 @@
 
                 <div class="rounded-xl border border-slate-200 bg-slate-50 p-4">
                     <p class="text-xs font-bold uppercase tracking-wide text-slate-500">
-                        Age Attestation
+                        Date of birth declared
                     </p>
 
                     <p class="mt-2 text-sm font-semibold text-slate-900">
@@ -225,8 +223,7 @@
             </div>
 
             <div class="border-t border-blue-100 bg-blue-50 px-6 py-4 text-xs leading-5 text-blue-900">
-                This confirms the resident passed TabangNow's declared-age signup control.
-                It is not government-ID identity verification.
+                Declared age only; not government-ID verification.
             </div>
         </div>
     @endif

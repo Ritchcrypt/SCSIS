@@ -47,9 +47,12 @@ return Application::configure(basePath: dirname(__DIR__))
         },
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->append(\App\Http\Middleware\RestrictAccountTabHosts::class);
+
         $middleware->appendToGroup('web', [
             \App\Http\Middleware\PreventAuthenticatedPageCaching::class,
             ArchiveRecoverableDeletion::class,
+            \App\Http\Middleware\ConfirmWebsiteDraftSaved::class,
         ]);
 
         $middleware->appendToGroup('api', [
@@ -99,6 +102,7 @@ return Application::configure(basePath: dirname(__DIR__))
         }
 
         $middleware->web(append: [
+            \App\Http\Middleware\RejectRetiredWebsiteRole::class,
             EnforceSessionTimeout::class,
             UpdateUserPresence::class,
             SecurityHeaders::class,

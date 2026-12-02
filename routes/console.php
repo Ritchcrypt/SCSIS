@@ -102,3 +102,12 @@ Schedule::command('tabangnow:brevo-health --live')
     ->everyFifteenMinutes()
     ->when(fn (): bool => (bool) config('password_reset_monitor.enabled', false))
     ->withoutOverlapping(5);
+
+
+// Temporary website-only audio delivery metadata, not notification or incident history.
+Schedule::call(function (): void {
+    if (\Illuminate\Support\Facades\Schema::hasTable('website_audio_deliveries')) {
+        \Illuminate\Support\Facades\DB::table('website_audio_deliveries')
+            ->where('issued_at_ms', '<', now()->getTimestampMs() - 86400000)->delete();
+    }
+})->name('website-audio-delivery-prune')->daily()->withoutOverlapping();

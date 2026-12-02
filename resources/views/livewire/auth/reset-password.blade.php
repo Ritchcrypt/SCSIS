@@ -154,8 +154,7 @@ new #[Layout('components.layouts.auth')] class extends Component {
 <div class="tn21-form flex flex-col gap-6">
     <div class="tn21-card-branding">
         <h1 class="tn21-login-title">Reset password</h1>
-        <p class="tn21-login-description">Please enter your new password below</p>
-    </div>
+        </div>
 
     <x-auth-session-status
         class="text-center"
@@ -184,7 +183,7 @@ new #[Layout('components.layouts.auth')] class extends Component {
                 name="password"
                 required
                 autocomplete="new-password"
-                placeholder="Password"
+
                 viewable
             />
         </div>
@@ -198,7 +197,7 @@ new #[Layout('components.layouts.auth')] class extends Component {
                 name="password_confirmation"
                 required
                 autocomplete="new-password"
-                placeholder="Confirm password"
+
                 viewable
             />
         </div>

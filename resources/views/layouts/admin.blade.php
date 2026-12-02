@@ -31,6 +31,34 @@
             ? '#0f172a'
             : '#ffffff';
     }
+    $layoutAuthUser = auth()->user();
+
+    $systemSetting = null;
+
+    if (
+        class_exists(\App\Models\SystemSetting::class)
+        && \Illuminate\Support\Facades\Schema::hasTable('system_settings')
+    ) {
+        $systemSetting = \App\Models\SystemSetting::query()->first();
+    }
+
+    $systemName = $systemSetting?->system_name ?: 'SCSISystem';
+    $systemSubtitle = $systemSetting?->system_subtitle ?: 'Dao, Capiz';
+    $systemLogoPath = $systemSetting?->system_logo_path;
+
+    $systemLogoExists = $systemLogoPath
+        && \Illuminate\Support\Facades\Storage::disk('public')->exists($systemLogoPath);
+
+    $systemLogoUrl = $systemLogoExists && \Illuminate\Support\Facades\Route::has('system-branding.logo')
+        ? route('system-branding.logo') . '?v=' . optional($systemSetting?->updated_at)->timestamp
+        : null;
+
+    $sidebarBackgroundUrl = \App\Http\Controllers\SidebarBackgroundController::uploadedUrl($systemSetting);
+    $sidebarFirstPaintArtwork = $sidebarBackgroundUrl
+        ? \App\Http\Controllers\SidebarBackgroundController::firstPaintArtwork($systemSetting) : null;
+    $sidebarArtworkSource = $sidebarFirstPaintArtwork ?: $sidebarBackgroundUrl;
+    $canEditSystemBranding = $layoutAuthUser?->role === 'admin'
+        && \Illuminate\Support\Facades\Route::has('admin.system-branding.edit');
 @endphp
 
 <!DOCTYPE html>
@@ -46,21 +74,30 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <meta
     name="notification-pulse-url"
-    content="{{ route('notifications.pulse') }}"
+    content="{{ route('notifications.pulse', [], false) }}"
 >
 
 <meta
     name="notification-user-id"
     content="{{ (int) auth()->id() }}"
 >
+    <meta name="notification-audio-start" content="{{ now()->getTimestampMs() }}">
+    <meta name="notification-audio-scope" content="{{ hash_hmac('sha256', 'website-audio|'.session()->getId(), (string) config('app.key')) }}">
     <meta
         name="theme-preference-url"
         content="{{ route('theme-preference.update') }}"
     >
     <title>TabangNow</title>
     @include('partials.branding-favicon')
+    @if ($sidebarBackgroundUrl && !$sidebarFirstPaintArtwork)
+        <link rel="preload" as="image" href="{{ $sidebarBackgroundUrl }}" fetchpriority="high">
+    @endif
 
+    @include('components.website-render-stability')
     @vite(['resources/css/app.css', 'resources/js/app.js'])
+    @include('components.theme-coverage')
+    @include('components.website-clean-inputs')
+    @include('components.website-session-notices')
 </head>
 
 <body class="bg-slate-100 text-slate-900">
@@ -789,7 +826,9 @@
                             // Keep the safe message.
                         }
 
-                        throw new Error(message);
+                        const error = new Error(message);
+                        error.status = response.status;
+                        throw error;
                     }
                 } catch (error) {
                     if (
@@ -810,14 +849,9 @@
 
                         console.error(error);
 
-                        window.alert(
-                            error.message
-                            || (
-                                'The theme could '
-                                + 'not be saved. '
-                                + 'Please try again.'
-                            )
-                        );
+                        window.dispatchEvent(new CustomEvent('tabangnow:website-notice', {
+                            detail: { kind: error.status === 419 ? 'expired' : 'theme' },
+                        }));
                     }
                 } finally {
                     form.removeAttribute(
@@ -947,38 +981,16 @@
     <div class="flex min-h-screen">
         <aside id="adminSidebar"
                class="fixed left-0 top-0 z-30 flex h-screen w-72 translate-x-0 flex-col overflow-hidden bg-blue-950 text-white transition-transform duration-300 ease-in-out">
-            @php
-                $layoutAuthUser = auth()->user();
 
-                $systemSetting = null;
 
-                if (
-                    class_exists(\App\Models\SystemSetting::class)
-                    && \Illuminate\Support\Facades\Schema::hasTable('system_settings')
-                ) {
-                    $systemSetting = \App\Models\SystemSetting::query()->first();
-                }
-
-                $systemName = $systemSetting?->system_name ?: 'SCSISystem';
-                $systemSubtitle = $systemSetting?->system_subtitle ?: 'Dao, Capiz';
-                $systemLogoPath = $systemSetting?->system_logo_path;
-
-                $systemLogoExists = $systemLogoPath
-                    && \Illuminate\Support\Facades\Storage::disk('public')->exists($systemLogoPath);
-
-                $systemLogoUrl = $systemLogoExists && \Illuminate\Support\Facades\Route::has('system-branding.logo')
-                    ? route('system-branding.logo') . '?v=' . optional($systemSetting?->updated_at)->timestamp
-                    : null;
-
-                $canEditSystemBranding = $layoutAuthUser?->role === 'admin'
-                    && \Illuminate\Support\Facades\Route::has('admin.system-branding.edit');
-            @endphp
-
+            @if ($sidebarArtworkSource)
+                <div class="tn-sidebar-art" aria-hidden="true" style="background-image: linear-gradient(rgba(8,15,34,.65),rgba(8,15,34,.82)),url('{{ $sidebarArtworkSource }}')"></div>
+            @endif
             @if ($canEditSystemBranding)
                 <a href="{{ route('admin.system-branding.edit') }}"
                    title="Edit system branding"
-                   class="shrink-0 flex items-center gap-3 border-b border-blue-900 px-6 py-6 transition hover:bg-blue-900">
-                    <div class="flex h-11 w-11 items-center justify-center overflow-hidden rounded-xl bg-blue-600">
+                   class="tn-sidebar-brand shrink-0 flex items-center gap-3 px-6 py-6">
+                    <div class="flex h-11 w-11 items-center justify-center overflow-hidden rounded-xl">
                         @if ($systemLogoUrl)
                             <img src="{{ $systemLogoUrl }}"
                                  alt="{{ $systemName }} Logo"
@@ -997,8 +1009,8 @@
                     </div>
                 </a>
             @else
-                <div class="shrink-0 flex items-center gap-3 border-b border-blue-900 px-6 py-6">
-                    <div class="flex h-11 w-11 items-center justify-center overflow-hidden rounded-xl bg-blue-600">
+                <div class="tn-sidebar-brand shrink-0 flex items-center gap-3 px-6 py-6">
+                    <div class="flex h-11 w-11 items-center justify-center overflow-hidden rounded-xl">
                         @if ($systemLogoUrl)
                             <img src="{{ $systemLogoUrl }}"
                                  alt="{{ $systemName }} Logo"
@@ -1049,24 +1061,6 @@
                             'icon' => '📄',
                             'route' => 'admin.incidents.index',
                             'active' => ['admin.incidents.*'],
-                        ],
-                        [
-                            'label' => 'Tanod Alerts',
-                            'icon' => '🔔',
-                            'route' => 'admin.tanod-alerts.index',
-                            'active' => ['admin.tanod-alerts.*'],
-                        ],
-                        [
-                            'label' => 'Tanod Roster',
-                            'icon' => '👥',
-                            'route' => 'admin.tanods.index',
-                            'active' => ['admin.tanods.*'],
-                        ],
-                        [
-                            'label' => 'Tanod Tasks',
-                            'icon' => '📋',
-                            'route' => 'admin.tanod-tasks.index',
-                            'active' => ['admin.tanod-tasks.*'],
                         ],
                         [
                             'label' => 'Announcements',
@@ -1127,10 +1121,22 @@
         'active' => ['official.incidents.*'],
     ],
     [
-        'label' => 'Tanod Roster',
+        'label' => 'Operational Alerts',
+        'icon' => '🔔',
+        'route' => 'official.alerts.index',
+        'active' => ['official.alerts.*'],
+    ],
+    [
+        'label' => 'Official Roster',
         'icon' => '👥',
-        'route' => 'official.tanods.index',
-        'active' => ['official.tanods.*'],
+        'route' => 'official.roster.index',
+        'active' => ['official.roster.*'],
+    ],
+    [
+        'label' => 'Response Tasks',
+        'icon' => '📋',
+        'route' => 'official.tasks.index',
+        'active' => ['official.tasks.*'],
     ],
     [
         'label' => 'Announcements',
@@ -1156,50 +1162,11 @@
         'route' => 'official.map.index',
         'active' => ['official.map.*'],
     ],
-],
-
-                    'tanod' => [
     [
-        'label' => 'Dashboard',
-        'icon' => '▦',
-        'route' => 'tanod.dashboard',
-        'active' => ['tanod.dashboard'],
-    ],
-    [
-        'label' => 'Tanod Alerts',
-        'icon' => '🔔',
-        'route' => 'tanod.tanod-alerts.index',
-        'active' => ['tanod.tanod-alerts.*'],
-    ],
-    [
-        'label' => 'Tanod Tasks',
-        'icon' => '📋',
-        'route' => 'tanod.tanod-tasks.index',
-        'active' => ['tanod.tanod-tasks.*'],
-    ],
-    [
-        'label' => 'Tanod Roster',
-        'icon' => '👥',
-        'route' => 'tanod.tanods.index',
-        'active' => ['tanod.tanods.*'],
-    ],
-    [
-        'label' => 'Assigned Incidents',
-        'icon' => '📄',
-        'route' => 'tanod.incidents.index',
-        'active' => ['tanod.incidents.*'],
-    ],
-    [
-        'label' => 'Announcements',
-        'icon' => '📢',
-        'route' => 'tanod.announcements.index',
-        'active' => ['tanod.announcements.*'],
-    ],
-    [
-        'label' => 'Emergency Hotlines',
-        'icon' => '🚨',
-        'route' => 'tanod.emergency-mode.index',
-        'active' => ['tanod.emergency-mode.*'],
+        'label' => 'Reports',
+        'icon' => '📊',
+        'route' => 'official.reports.index',
+        'active' => ['official.reports.*'],
     ],
 ],
 
@@ -1278,20 +1245,11 @@
     $spaPilotRoutes = [
         'admin.announcements.index',
         'admin.emergency-mode.index',
-        'admin.tanod-alerts.index',
-        'admin.tanod-tasks.index',
-        'admin.tanods.index',
         'admin.resident-complaints.index',
         'admin.activity-logs.index',
         'official.announcements.index',
         'official.emergency-mode.index',
-        'official.tanods.index',
         'official.resident-complaints.index',
-        'tanod.tanod-alerts.index',
-        'tanod.tanod-tasks.index',
-        'tanod.tanods.index',
-        'tanod.announcements.index',
-        'tanod.emergency-mode.index',
         'resident.announcements.index',
         'resident.emergency-mode.index',
     ];
@@ -1320,89 +1278,6 @@
                 @endforeach
             </nav>
 
-            <div class="shrink-0 border-t border-blue-900 px-4 py-4">
-                <details class="relative group">
-                    <summary class="flex cursor-pointer list-none items-center gap-3 rounded-2xl px-2 py-2 hover:bg-blue-900">
-                        <div class="relative h-10 w-10 shrink-0">
-                            @if ($authPhotoUrl)
-                                <img src="{{ $authPhotoUrl }}"
-                                     alt="{{ $authUser->name }} profile photo"
-                                     class="h-10 w-10 rounded-full border border-blue-800 object-cover shadow-sm"
-                                     onerror="this.classList.add('hidden'); this.nextElementSibling.classList.remove('hidden');">
-
-                                <div class="hidden h-10 w-10 items-center justify-center rounded-full bg-blue-600 text-sm font-bold text-white">
-                                    {{ $authInitial }}
-                                </div>
-                            @else
-                                <div class="flex h-10 w-10 items-center justify-center rounded-full bg-blue-600 text-sm font-bold text-white">
-                                    {{ $authInitial }}
-                                </div>
-                            @endif
-                        </div>
-
-                        <div class="min-w-0 flex-1">
-                            <p class="truncate text-sm font-semibold text-white">
-                                {{ $authUser?->name ?? 'User' }}
-                            </p>
-                            <p class="truncate text-xs text-blue-200">
-                                {{ \App\Support\WebsiteRoleLabel::format($authUser?->role ?? 'User') }}
-                            </p>
-                        </div>
-                    </summary>
-
-                    <div class="absolute bottom-full left-0 right-0 z-50 mb-3 overflow-hidden rounded-2xl border border-blue-900 bg-blue-950 shadow-2xl">
-                        <div class="border-b border-blue-900 px-4 py-4">
-                            <div class="flex items-center gap-3">
-                                <div class="relative h-11 w-11 shrink-0">
-                                    @if ($authPhotoUrl)
-                                        <img src="{{ $authPhotoUrl }}"
-                                             alt="{{ $authUser->name }} profile photo"
-                                             class="h-11 w-11 rounded-full border border-blue-800 object-cover shadow-sm"
-                                             onerror="this.classList.add('hidden'); this.nextElementSibling.classList.remove('hidden');">
-
-                                        <div class="hidden h-11 w-11 items-center justify-center rounded-full bg-blue-600 text-sm font-bold text-white">
-                                            {{ $authInitial }}
-                                        </div>
-                                    @else
-                                        <div class="flex h-11 w-11 items-center justify-center rounded-full bg-blue-600 text-sm font-bold text-white">
-                                            {{ $authInitial }}
-                                        </div>
-                                    @endif
-                                </div>
-
-                                <div class="min-w-0">
-                                    <p class="truncate text-sm font-bold text-white">
-                                        {{ $authUser?->name ?? 'User' }}
-                                    </p>
-                                    <p class="truncate text-xs text-blue-200">
-                                        {{ \App\Support\WebsiteRoleLabel::format($authUser?->role ?? 'User') }}
-                                    </p>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div class="py-2">
-                            <a href="{{ $authProfileUrl }}"
-                               class="flex items-center gap-3 px-4 py-3 text-sm font-medium text-blue-100 hover:bg-blue-900 hover:text-white">
-                                <span>👤</span>
-                                <span>Profile</span>
-                            </a>
-                        </div>
-
-                        <div class="border-t border-blue-900 py-2">
-                            <form method="POST" action="{{ route('logout') }}" class="m-0">
-                                @csrf
-
-                                <button type="submit"
-                                        class="flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-medium text-blue-100 hover:bg-blue-900 hover:text-white">
-                                    <span>↪</span>
-                                    <span>Logout</span>
-                                </button>
-                            </form>
-                        </div>
-                    </div>
-                </details>
-            </div>
         </aside>
 
         <div id="adminMainContent"
@@ -1432,14 +1307,19 @@
                 @include('components.theme-toggle')
             @endif
 
+            @if (auth()->user()?->isActive() && (auth()->user()->isAdmin() || auth()->user()->isOfficial()))
+                @include('components.staff-chat')
+            @endif
+
             @if (view()->exists('components.notification-bell'))
                 @include('components.notification-bell')
             @endif
+            @include('components.account-profile')
         </div>
     </header>
 
     <main class="p-8">
-        @if (request()->routeIs('admin.dashboard', 'official.dashboard', 'tanod.dashboard', 'resident.dashboard'))
+        @if (request()->routeIs('admin.dashboard', 'official.dashboard', 'resident.dashboard'))
             @include('components.dashboard.welcome-banner')
         @endif
 
@@ -1496,9 +1376,19 @@
                 isCollapsed = false;
             }
 
+            sidebar.removeAttribute('data-tn-sidebar-motion');
             applySidebarState(isCollapsed);
+            // Commit initial geometry before allowing intentional toggle transitions.
+            if (document.documentElement.hasAttribute('data-tn-sidebar-boot')) {
+                void mainContent.offsetWidth;
+                document.documentElement.removeAttribute('data-tn-sidebar-boot');
+            }
 
+            let sidebarMotionTimer;
             toggleButton.addEventListener('click', function () {
+                sidebar.setAttribute('data-tn-sidebar-motion', 'user');
+                clearTimeout(sidebarMotionTimer);
+                sidebarMotionTimer = setTimeout(() => sidebar.removeAttribute('data-tn-sidebar-motion'), 350);
                 const nextCollapsedState = !sidebar.classList.contains(
                     '-translate-x-full'
                 );
@@ -1591,8 +1481,12 @@
 
             window.addEventListener(
                 'pagehide',
-                function () {
-                    concealAuthenticatedDocument();
+                function (event) {
+                    // Only a cached document can return without a fresh server response.
+                    // Avoid a blank frame on ordinary reloads and full navigation.
+                    if (event.persisted) {
+                        concealAuthenticatedDocument();
+                    }
                 }
             );
 
@@ -1719,5 +1613,6 @@
             window.setInterval(refreshSidebarBadges, 60000);
         })();
     </script>
+    @include('components.website-form-drafts')
 </body>
 </html>

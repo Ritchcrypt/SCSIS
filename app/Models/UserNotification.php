@@ -25,6 +25,32 @@ class UserNotification extends Model
         'acknowledged_at',
     ];
 
+    // Capture the initiating account for website audio only. Never trust a client-supplied actor.
+    // Legacy notification contents and mobile push delivery remain unchanged.
+    protected static function booted(): void
+    {
+        static::saving(function (self $notification): void {
+            if ($notification->is_read || !\Illuminate\Support\Facades\Schema::hasColumn('notifications', 'web_audio_event')) {
+                return;
+            }
+            $request = app()->bound('request') ? request() : null;
+            $mutation = $request && !$request->isMethodSafe();
+            if ($notification->exists && !$notification->isDirty(['type','source_id','title','message','is_read'])) {
+                // Explicit re-delivery may reuse an already unread row. Read/acknowledgement-only changes are never delivery.
+                if (!$mutation || $notification->isDirty(['read_at','acknowledged_by','acknowledged_at'])) return;
+            }
+            // An account can still receive its own receipt in the bell, but it must not play audio.
+            $notification->web_audio_actor_id = $mutation ? $request->user()?->id : null;
+            $notification->web_audio_event = (string) \Illuminate\Support\Str::uuid();
+            $notification->web_audio_event_at = now()->format('Y-m-d H:i:s.u');
+        });
+        static::saved(function (self $notification): void {
+            if ($notification->wasRecentlyCreated || $notification->wasChanged('web_audio_event')) {
+                \App\Services\WebsiteAudioDelivery::notification($notification);
+            }
+        });
+    }
+
     protected function casts(): array
     {
         return [

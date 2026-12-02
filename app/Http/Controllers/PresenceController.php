@@ -42,11 +42,10 @@ class PresenceController extends Controller
             }
 
             if ($shouldWrite) {
-                DB::table('users')
-                    ->where('id', $user->id)
-                    ->update([
-                        'last_seen_at' => now(),
-                    ]);
+                $seen = now();
+                $values = ['last_seen_at' => $seen];
+                if (Schema::hasColumn('users', 'website_last_active_at') && $request->hasSession()) $values['website_last_active_at'] = $seen;
+                DB::table('users')->where('id', $user->id)->update($values);
             }
         }
 
@@ -91,10 +90,9 @@ class PresenceController extends Controller
             self::ONLINE_WINDOW_SECONDS
         );
 
-        $records = $query->get([
-            'id',
-            'last_seen_at',
-        ]);
+        $columns = ['id', 'last_seen_at'];
+        if (Schema::hasColumn('users','website_last_active_at')) $columns[] = 'website_last_active_at';
+        $records = $query->get($columns);
 
         $users = [];
         $onlineCount = 0;
@@ -126,9 +124,17 @@ class PresenceController extends Controller
                 $onlineCount++;
             }
 
+            $historical = $lastSeenAt;
+            if (!empty($record->website_last_active_at)) {
+                try {
+                    $stored = Carbon::parse($record->website_last_active_at);
+                    if (!$historical || $stored->gt(Carbon::parse($historical))) $historical = $stored->toIso8601String();
+                } catch (\Throwable) {}
+            }
             $users[(string) $record->id] = [
                 'online' => $isOnline,
                 'last_seen_at' => $lastSeenAt,
+                'last_active_at' => $historical,
             ];
         }
 

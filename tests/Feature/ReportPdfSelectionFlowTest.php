@@ -5,10 +5,12 @@ namespace Tests\Feature;
 use App\Models\User;
 use Illuminate\Support\Facades\Route;
 use Tests\TestCase;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 
 class ReportPdfSelectionFlowTest extends TestCase
 {
-    public function test_metric_download_buttons_open_selection_inside_reports(): void
+    use RefreshDatabase;
+    public function test_unified_report_actions_are_available_inside_reports(): void
     {
         $admin = User::factory()->create([
             'role' => 'admin',
@@ -26,41 +28,9 @@ class ReportPdfSelectionFlowTest extends TestCase
                 )
             );
 
-        $response
-            ->assertOk()
-            ->assertSee('Download PDF');
-
-        $response->assertViewHas(
-            'metricSelectionUrls',
-            function (array $urls): bool {
-                foreach ([
-                    'total',
-                    'active',
-                    'critical',
-                    'resolved',
-                    'distress',
-                    'tanod',
-                ] as $metric) {
-                    $url = $urls[$metric] ?? '';
-
-                    if (
-                        ! is_string($url)
-                        || ! str_contains(
-                            $url,
-                            '/reports/download'
-                        )
-                        || ! str_contains(
-                            $url,
-                            'metric=' . $metric
-                        )
-                    ) {
-                        return false;
-                    }
-                }
-
-                return true;
-            }
-        );
+        $response->assertOk()->assertSee('Preview PDF')->assertSee('Download PDF')
+            ->assertSee('id="lr-select-all"', false)->assertDontSee('Preview all')->assertDontSee('Download all PDF');
+        $this->assertTrue(Route::has('admin.reports.live.pdf'));
     }
 
     public function test_selection_page_has_select_all_scroll_toggle_and_download_choices(): void

@@ -4,16 +4,18 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use Tests\TestCase;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 
 class ReportsUiCleanupTest extends TestCase
 {
+    use RefreshDatabase;
     public function test_reports_hide_pdf_button_and_only_reveal_custom_dates_conditionally(): void
     {
         $admin = User::factory()->create([
             'role' => 'admin',
         ]);
 
-        $this->actingAs($admin)
+        $response = $this->actingAs($admin)
             ->get(
                 route(
                     'admin.reports.index',
@@ -25,9 +27,13 @@ class ReportsUiCleanupTest extends TestCase
             ->assertOk()
             ->assertDontSee('Generate PDF')
             ->assertSee('Download PDF')
-            ->assertSee('Custom / Previous Dates')
-            ->assertSee('reportCustomDateDropdown', false)
-            ->assertSee('display: none', false);
+            ->assertSee('Custom / Previous Dates');
+        $this->assertMatchesRegularExpression('/id="lr-dates"\s+hidden(?:\s|>)/', $response->getContent());
+
+        $custom = $this->get(route('admin.reports.index', [
+            'period' => 'custom', 'date_from' => now()->subDay()->toDateString(), 'date_to' => now()->toDateString(),
+        ]))->assertOk();
+        $this->assertDoesNotMatchRegularExpression('/id="lr-dates"\s+hidden(?:\s|>)/', $custom->getContent());
     }
 
     public function test_website_tanod_code_does_not_use_badge_number(): void
@@ -46,7 +52,7 @@ class ReportsUiCleanupTest extends TestCase
 
         $rosterView = (string) file_get_contents(
             resource_path(
-                'views/tanods/index.blade.php'
+                'views/official/operations/roster.blade.php'
             )
         );
 

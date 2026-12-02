@@ -251,7 +251,7 @@
     </div>
 
     <div class="section">
-        <div class="section-title">Tanod Task / Response Records</div>
+        <div class="section-title">Response Task Records (Official and Legacy)</div>
 
         @if ($tanodTaskRecords->count())
             @foreach ($tanodTaskRecords as $task)
@@ -299,7 +299,7 @@
         @else
             <table>
                 <tr>
-                    <td class="muted">No tanod task records found for this incident.</td>
+                    <td class="muted">No response task records found for this incident.</td>
                 </tr>
             </table>
         @endif

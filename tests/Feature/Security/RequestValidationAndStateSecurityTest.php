@@ -3,7 +3,7 @@
 namespace Tests\Feature\Security;
 
 use App\Models\ResidentComplaint;
-use App\Models\TanodTask;
+use Illuminate\Support\Facades\DB;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -195,15 +195,15 @@ class RequestValidationAndStateSecurityTest extends TestCase
         );
     }
 
-    public function test_terminal_tanod_task_cannot_be_changed_to_another_terminal_status(): void
+    public function test_terminal_official_task_cannot_be_changed_to_another_terminal_status(): void
     {
-        /** @var User $admin */
-        $admin = $this->activeUser(
-            'admin'
+        /** @var User $official */
+        $official = $this->activeUser(
+            'official'
         );
 
-        $task = TanodTask::query()->create([
-            'created_by' => $admin->id,
+        $task = DB::table('official_work_tasks')->insertGetId([
+            'created_by' => $official->id,
             'title' => 'Closed patrol task',
             'description' => null,
             'location' => null,
@@ -211,25 +211,28 @@ class RequestValidationAndStateSecurityTest extends TestCase
             'due_at' => null,
             'priority' => 'normal',
             'status' => 'closed',
+            'created_at' => now(),
+            'updated_at' => now(),
         ]);
 
         $response = $this
-            ->actingAs($admin)
+            ->actingAs($official)
             ->from(
                 route(
-                    'admin.tanod-tasks.index'
+                    'official.tasks.index'
                 )
             )
             ->patch(
                 route(
-                    'admin.tanod-tasks.cancel',
+                    'official.tasks.status',
                     $task
-                )
+                ),
+                ['status' => 'cancelled']
             );
 
         $response->assertRedirect(
             route(
-                'admin.tanod-tasks.index'
+                'official.tasks.index'
             )
         );
 
@@ -238,9 +241,9 @@ class RequestValidationAndStateSecurityTest extends TestCase
         );
 
         $this->assertDatabaseHas(
-            'tanod_tasks',
+            'official_work_tasks',
             [
-                'id' => $task->id,
+                'id' => $task,
                 'status' => 'closed',
             ]
         );

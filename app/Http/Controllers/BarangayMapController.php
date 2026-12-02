@@ -76,7 +76,6 @@ class BarangayMapController extends Controller
                     'severity' => $incident->map_severity_value,
                     'severity_label' => $incident->map_severity_label,
                     'pin_color' => $incident->map_pin_color,
-                    'heat_intensity' => $incident->map_heat_intensity,
                     'latitude' => (float) $incident->latitude,
                     'longitude' => (float) $incident->longitude,
                     'reported_at' => $this->reportedDate(

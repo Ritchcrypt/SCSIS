@@ -1684,7 +1684,7 @@ if (Schema::hasColumn('tanod_profiles', 'duty_status')) {
             'online' => $online,
             'offline' => (clone $users)->count() - $online,
             'staff' => (clone $users)
-                ->whereIn('role', ['admin', 'official', 'tanod'])
+                ->whereIn('role', ['admin', 'official', 'dao'])
                 ->count(),
             'residents' => (clone $users)
                 ->where('role', 'resident')
@@ -1721,7 +1721,6 @@ if (Schema::hasColumn('tanod_profiles', 'duty_status')) {
         return [
             'admin' => 'DERU',
             'official' => 'Official',
-            'tanod' => 'Tanod',
             'resident' => 'Resident',
         ];
     }
@@ -1811,7 +1810,7 @@ if (Schema::hasColumn('tanod_profiles', 'duty_status')) {
 
         if ($isSelf && ($newRole !== 'admin' || ! $newActive)) {
             throw ValidationException::withMessages([
-                'role' => 'You cannot remove your own administrator access or deactivate your own account.',
+                'role' => 'You cannot remove your own DERU access or deactivate your own account.',
             ]);
         }
 
@@ -1839,7 +1838,7 @@ if (Schema::hasColumn('tanod_profiles', 'duty_status')) {
 
         if ($activeAdministrators->count() <= 1) {
             throw ValidationException::withMessages([
-                'role' => 'The final active administrator cannot be demoted, deactivated, or deleted.',
+                'role' => 'The final active DERU account cannot be demoted, deactivated, or deleted.',
             ]);
         }
     }

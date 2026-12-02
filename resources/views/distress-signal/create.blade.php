@@ -80,7 +80,7 @@
                         required
                         maxlength="255"
                         autocomplete="name"
-                        placeholder="Example: Juan Dela Cruz"
+
                         class="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 shadow-sm focus:border-red-500 focus:outline-none focus:ring-2 focus:ring-red-100"
                     >
 
@@ -107,7 +107,7 @@
                     inputmode="tel"
                     autocomplete="tel"
                     maxlength="13"
-                    placeholder="09123456789"
+
                     class="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 shadow-sm focus:border-red-500 focus:outline-none focus:ring-2 focus:ring-red-100"
                 >
             </div>
@@ -126,7 +126,7 @@
                     rows="5"
                     required
                     maxlength="1000"
-                    placeholder="Describe what happened, who needs help, and any immediate danger."
+
                     class="w-full resize-y rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 shadow-sm focus:border-red-500 focus:outline-none focus:ring-2 focus:ring-red-100"
                 >{{ old('emergency_details') }}</textarea>
             </div>

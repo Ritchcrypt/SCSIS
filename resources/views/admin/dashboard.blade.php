@@ -1,11 +1,6 @@
 @extends('layouts.admin')
 
 @section('content')
-    <div class="mb-8">
-        <h1 class="text-3xl font-bold tracking-tight text-slate-900">DERU Dashboard</h1>
-        <p class="mt-1 text-slate-600">Dao, Capiz — Community Safety Overview</p>
-    </div>
-
     <section class="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-5">
         <a href="{{ route('admin.incidents.index') }}" class="group block rounded-2xl border border-blue-300 bg-blue-50 p-6 shadow-sm transition-all duration-200 ease-out hover:-translate-y-1 hover:border-blue-500 hover:shadow-lg focus:outline-none focus:ring-2 focus:ring-blue-300">
             <div class="mb-5 flex h-12 w-12 items-center justify-center rounded-xl bg-blue-100 text-blue-700">📄</div>
@@ -31,10 +26,10 @@
             <div class="mt-2 flex items-center justify-between gap-3"><p class="text-sm font-semibold text-emerald-800">Resolved</p></div>
         </a>
 
-        <a href="{{ route('admin.tanods.index') }}" class="group block rounded-2xl border border-violet-300 bg-violet-50 p-6 shadow-sm transition-all duration-200 ease-out hover:-translate-y-1 hover:border-violet-500 hover:shadow-lg focus:outline-none focus:ring-2 focus:ring-violet-300">
-            <div class="mb-5 flex h-12 w-12 items-center justify-center rounded-xl bg-violet-100 text-violet-700">👥</div>
-            <p class="text-4xl font-bold text-slate-900">{{ $tanodOnDuty }}</p>
-            <div class="mt-2 flex items-center justify-between gap-3"><p class="text-sm font-semibold text-violet-800">Tanod On Duty</p></div>
+        <a href="{{ route('admin.users.index') }}" class="group block rounded-2xl border border-violet-300 bg-violet-50 p-6 shadow-sm transition-all duration-200 ease-out hover:-translate-y-1 hover:border-violet-500 hover:shadow-lg focus:outline-none focus:ring-2 focus:ring-violet-300">
+            <div class="mb-5 flex h-12 w-12 items-center justify-center rounded-xl bg-violet-100 text-violet-700" aria-hidden="true">👥</div>
+            <p class="text-4xl font-bold text-slate-900">{{ $officialsOnDuty }}</p>
+            <div class="mt-2 flex items-center justify-between gap-3"><p class="text-sm font-semibold text-slate-700">Officials On Duty</p></div>
         </a>
     </section>
 

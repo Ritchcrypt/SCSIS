@@ -95,6 +95,13 @@
         'theme-preference.update'
     )
 )
+    <style>
+        #themePreferenceTriggerIcon{transition:transform .2s ease;transform-origin:center;flex-shrink:0}
+        #themePreferenceTriggerButton:hover #themePreferenceTriggerIcon{transform:rotate(-12deg) scale(1.16)}
+        #themePreferenceTriggerButton:active #themePreferenceTriggerIcon{transform:scale(.94)}
+        #themePreferenceDetails[open] > #themePreferenceTriggerButton{box-shadow:0 0 0 2px rgba(20,184,166,.4)}
+        @media(prefers-reduced-motion:reduce){#themePreferenceTriggerIcon{transition:none;transform:none!important}}
+    </style>
     <details
         id="themePreferenceDetails"
         class="relative z-[110]"

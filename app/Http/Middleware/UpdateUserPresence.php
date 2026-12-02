@@ -37,9 +37,10 @@ class UpdateUserPresence
             }
 
             if ($needsHeartbeat) {
-                DB::table('users')
-                    ->where('id', $userId)
-                    ->update(['last_seen_at' => now()]);
+                $seen = now();
+                $values = ['last_seen_at' => $seen];
+                if (Schema::hasColumn('users', 'website_last_active_at')) $values['website_last_active_at'] = $seen;
+                DB::table('users')->where('id', $userId)->update($values);
 
                 $user->last_seen_at = now();
             }
@@ -48,9 +49,9 @@ class UpdateUserPresence
         $response = $next($request);
 
         if ($isLogoutRequest) {
-            DB::table('users')
-                ->where('id', $userId)
-                ->update(['last_seen_at' => null]);
+            $values = ['last_seen_at' => null];
+            if (Schema::hasColumn('users', 'website_last_active_at')) $values['website_last_active_at'] = now();
+            DB::table('users')->where('id', $userId)->update($values);
         }
 
         return $response;

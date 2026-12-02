@@ -22,11 +22,14 @@ class ResidentSignupBarangaySelectionTest extends TestCase
         $this->get('/register')
             ->assertOk()
             ->assertSee('Barangay of Residence')
-            ->assertSee('wire:model="barangay_id"', false)
-            ->assertSee(
-                '<option value="' . $barangay->id . '">Agtambi</option>',
-                false
-            );
+            ->assertSee('role="combobox"', false)
+            ->assertSee('aria-controls="signup-barangay-options"', false)
+            ->assertSee('role="listbox"', false)
+            ->assertSee('role="option"', false)
+            ->assertSee('Agtambi')
+            ->assertDontSee('Search barangay')
+            ->assertDontSee('id="barangay_search"', false)
+            ->assertDontSee('wire:model="barangay_id"', false);
     }
 
     public function test_signup_rejects_missing_barangay_and_creates_no_account(): void
@@ -53,6 +56,16 @@ class ResidentSignupBarangaySelectionTest extends TestCase
         ]);
     }
 
+    public function test_signup_excludes_non_dao_barangay_even_if_it_exists(): void
+    {
+        $outside = Barangay::query()->create(['barangay_name' => 'Outside Dao Test', 'location' => 'Elsewhere']);
+        $this->get('/register')->assertOk()->assertDontSee('Outside Dao Test');
+        $this->validRegistration('outside.dao@example.com')
+            ->set('barangay_id', (string) $outside->id)
+            ->call('register')->assertHasErrors(['barangay_id' => 'exists']);
+        $this->assertDatabaseMissing('users', ['email' => 'outside.dao@example.com']);
+    }
+
     private function validRegistration(string $email)
     {
         return Volt::test('auth.register')
@@ -61,7 +74,6 @@ class ResidentSignupBarangaySelectionTest extends TestCase
             ->set('contact_number', '09123456789')
             ->set('address', 'Dao, Capiz')
             ->set('date_of_birth', now()->subYears(25)->toDateString())
-            ->set('age_confirmation', true)
             ->set('password', 'TabangNow#2026Secure')
             ->set('password_confirmation', 'TabangNow#2026Secure');
     }

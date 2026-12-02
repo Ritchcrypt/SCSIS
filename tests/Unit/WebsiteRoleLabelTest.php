@@ -14,9 +14,9 @@ final class WebsiteRoleLabelTest extends TestCase
         }
     }
 
-    public function test_other_role_labels_remain_unchanged(): void
+    public function test_active_labels_and_retired_role_label(): void
     {
-        foreach (['official' => 'Official', 'tanod' => 'Tanod', 'resident' => 'Resident', 'dao' => 'Dao', 'User' => 'User', 'staff' => 'Staff'] as $role => $label) {
+        foreach (['official' => 'Official', 'tanod' => 'Retired account', 'resident' => 'Resident', 'dao' => 'Dao', 'User' => 'User', 'staff' => 'Staff'] as $role => $label) {
             self::assertSame($label, WebsiteRoleLabel::format($role));
         }
         self::assertSame('', WebsiteRoleLabel::format(null));

@@ -4,10 +4,12 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use Tests\TestCase;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 
 class ReportMetricPdfButtonsTest extends TestCase
 {
-    public function test_each_metric_download_button_opens_the_reports_selection_flow(): void
+    use RefreshDatabase;
+    public function test_unified_page_exposes_filter_and_export_actions(): void
     {
         $admin = User::factory()->create([
             'role' => 'admin',
@@ -25,15 +27,9 @@ class ReportMetricPdfButtonsTest extends TestCase
                 )
             );
 
-        $response
-            ->assertOk()
-            ->assertSee('Download PDF');
-
-        $response->assertViewHas(
-            'metricSelectionUrls',
-            function (array $urls): bool {
-                return count($urls) === 6;
-            }
-        );
+        $response->assertOk()->assertSee('Preview PDF')->assertSee('Download PDF')
+            ->assertSee('name="mode" value="preview"', false)->assertSee('name="mode" value="download"', false)
+            ->assertDontSee('Download selected PDF')->assertDontSee('Download all PDF');
+        $response->assertViewHas('categoryOptions', fn(array $options): bool => count($options) === 7);
     }
 }

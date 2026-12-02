@@ -54,6 +54,14 @@ final class SecurityHeaders
             )
         );
 
+        // Enable the website's own notification sounds, not third-party iframe autoplay.
+        if ($request->user() && str_contains(strtolower((string) $response->headers->get('Content-Type')), 'text/html')) {
+            $policy = (string) $response->headers->get('Permissions-Policy');
+            if (str_contains($policy, 'autoplay=()')) {
+                $response->headers->set('Permissions-Policy', str_replace('autoplay=()', 'autoplay=(self)', $policy));
+            }
+        }
+
         $this->applyStrictTransportSecurity(
             $request,
             $response

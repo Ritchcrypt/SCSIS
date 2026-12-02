@@ -12,7 +12,7 @@
         $role = strtolower((string) $rawRole);
     }
 
-    $allowedRoles = ['admin', 'official', 'tanod', 'resident'];
+    $allowedRoles = ['admin', 'official', 'resident'];
     $routePrefix = in_array($role, $allowedRoles, true) ? $role . '.' : 'resident.';
 
     $storeRouteName = Route::has($routePrefix . 'incidents.store')
@@ -173,11 +173,12 @@
                                 @if ($canManageIncidentCategories)
                                     <div id="addIncidentCategoryPanel" class="mt-3 hidden w-full rounded-xl border border-blue-200 bg-blue-50 p-4">
                                         <div class="flex min-w-0 flex-col gap-3 md:flex-row md:items-center">
-                                            <input
+                                            <label for="quick_incident_category_name" class="text-sm font-semibold">Category name</label>
+            <input
                                                 id="quick_incident_category_name"
                                                 type="text"
                                                 maxlength="100"
-                                                placeholder="Enter incident type/category"
+
                                                 class="h-11 min-w-0 flex-1 rounded-xl border border-blue-200 px-4 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                                             >
 
@@ -256,7 +257,7 @@
     </p>
 
     <p class="mt-1 text-sm leading-6 text-slate-600">
-        Severity will be assigned by an administrator or barangay official after the situation is assessed.
+        Severity will be assigned by DERU or a barangay official after the situation is assessed.
         You can still pinpoint the exact incident location on the map below.
     </p>
 </div>
@@ -273,7 +274,7 @@
                                 name="incident_description"
                                 rows="6"
                                 required
-                                placeholder="Describe what happened, who was involved, visible danger, injuries, damage, or other important details..."
+
                                 class="w-full rounded-xl border border-slate-300 px-4 py-2.5 text-sm text-slate-800 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                             >{{ old('incident_description') }}</textarea>
 
@@ -347,10 +348,11 @@
         @if (in_array($role, ['admin', 'official'], true))
             <div id="addBarangayPanel" class="hidden w-full rounded-xl border border-blue-200 bg-blue-50 p-4">
     <div class="flex min-w-0 flex-col gap-3 md:flex-row md:items-center">
-        <input
+        <label for="quick_barangay_name" class="text-sm font-semibold">Barangay name</label>
+            <input
             id="quick_barangay_name"
             type="text"
-            placeholder="Enter barangay name"
+
             class="h-11 min-w-0 flex-1 rounded-xl border border-blue-200 px-4 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
         >
 
@@ -402,7 +404,7 @@
                 name="location_address"
                 rows="4"
                 required
-                placeholder="Example: Near Dao Public Market, beside the tricycle terminal..."
+
                 class="w-full rounded-xl border border-slate-300 px-4 py-2.5 text-sm text-slate-800 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
             >{{ old('location_address') }}</textarea>
 
@@ -642,6 +644,7 @@
         }).addTo(incidentCreateMap);
 
         incidentCreateMarker.bindPopup(label).openPopup();
+        latitudeInput.dispatchEvent(new Event('input', { bubbles: true }));
     }
 
     function clearIncidentMapPin() {
@@ -653,6 +656,7 @@
             incidentCreateMarker = null;
         }
 
+        latitudeInput.dispatchEvent(new Event('input', { bubbles: true }));
         mapSearchStatus.textContent = 'Map pin cleared.';
         mapSearchStatus.className = 'mt-2 text-xs text-slate-500';
     }
@@ -722,6 +726,19 @@
         placeIncidentMapPin(oldLatitude, oldLongitude);
         incidentCreateMap.setView([oldLatitude, oldLongitude], 16);
     }
+
+    latitudeInput.form?.addEventListener('tn:draft-restored', () => {
+        if (latitudeInput.value && longitudeInput.value) {
+            const lat = Number(latitudeInput.value), lng = Number(longitudeInput.value);
+            if (Number.isFinite(lat) && Number.isFinite(lng)) {
+                placeIncidentMapPin(lat, lng);
+                incidentCreateMap.setView([lat, lng], 16);
+            }
+        } else if (incidentCreateMarker) {
+            incidentCreateMap.removeLayer(incidentCreateMarker);
+            incidentCreateMarker = null;
+        }
+    });
 
     function submitQuickBarangayForm() {
     const barangayNameInput = document.getElementById('quick_barangay_name');

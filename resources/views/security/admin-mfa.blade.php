@@ -20,7 +20,7 @@
 <main>
   <p><a href="{{ route('profile.edit') }}">Back to Profile</a></p>
   <h1>Account security</h1>
-  <p>Protect your TabangNow account with an authenticator app. Available to DERU, Official, Tanod and Resident users. Once enabled, the website and mobile app will both request a new 6-digit code when you sign in.</p>
+  <p>Protect your TabangNow account with an authenticator app. Available to DERU, Official and Resident users. Once enabled, the website and mobile app will both request a new 6-digit code when you sign in.</p>
   @if(session('status'))<p class="success">{{ session('status') }}</p>@endif
   @if($errors->any())<div class="alert">@foreach($errors->all() as $error)<p>{{ $error }}</p>@endforeach</div>@endif
   @if(! $enabled)
@@ -78,7 +78,7 @@
       </form>
     </section>
   @endif
-  <p><small>Lost both authenticator and recovery codes? Contact an authorized system administrator for a documented identity-verification recovery procedure. Do not send passwords or codes over chat.</small></p>
+  <p><small>Lost both authenticator and recovery codes? Contact authorized DERU staff for a documented identity-verification recovery procedure. Do not send passwords or codes over chat.</small></p>
 </main>
 </body>
 </html>

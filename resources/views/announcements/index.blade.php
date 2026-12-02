@@ -12,7 +12,7 @@
     | Announcement Permission Rule
     |--------------------------------------------------------------------------
     | Admin, Official, and Dao can post/delete announcements.
-    | Tanod/Resident can only view announcements.
+    | Residents can only view announcements.
     */
     $canManageAnnouncements = in_array($role, ['admin', 'official', 'dao'], true);
 
@@ -191,6 +191,11 @@
                             <p class="mt-3 whitespace-pre-line text-sm leading-6 text-slate-700">
                                 {{ $announcement->content }}
                             </p>
+                            @if ($announcement->photo_path)
+                                <a class="mt-3 block" href="{{ route('announcements.photo', $announcement) }}" target="_blank" rel="noopener" aria-label="Open announcement photo">
+                                    <img src="{{ route('announcements.photo', $announcement) }}" alt="Photo for {{ $announcement->title }}" loading="lazy" class="max-h-80 max-w-full rounded-xl border border-slate-200 object-contain">
+                                </a>
+                            @endif
 
                             <div class="mt-4 flex flex-wrap items-center gap-3 text-xs text-slate-500">
                                 <span>By {{ $posterName }}</span>
@@ -296,7 +301,7 @@
 
 @if ($canManageAnnouncements && $storeRouteName)
     {{-- Post Announcement Modal --}}
-    <div id="announcementModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/40 p-4">
+    <div id="announcementModal" class="fixed inset-0 z-50 {{ $errors->any() && old('title') !== null ? 'flex' : 'hidden' }} items-center justify-center bg-black/40 p-4">
         <div class="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
             <div class="mb-6 flex items-center justify-between">
                 <h2 class="text-xl font-bold text-slate-900">
@@ -310,7 +315,7 @@
                 </button>
             </div>
 
-            <form method="POST" action="{{ $storeAction }}" class="space-y-5">
+            <form method="POST" action="{{ $storeAction }}" enctype="multipart/form-data" data-tn-draft class="space-y-5">
                 @csrf
 
                 <div>
@@ -323,7 +328,7 @@
                            name="title"
                            value="{{ old('title') }}"
                            required
-                           placeholder="Announcement title"
+
                            class="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-700 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200">
 
                     @error('title')
@@ -340,7 +345,7 @@
                               name="content"
                               rows="5"
                               required
-                              placeholder="Full announcement text..."
+
                               class="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-700 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200">{{ old('content') }}</textarea>
 
                     @error('content')
@@ -481,6 +486,7 @@
                     <input type="checkbox"
                            name="activate_calamity_mode"
                            value="1"
+                           @checked(old('activate_calamity_mode'))
                            class="h-5 w-5 rounded border-red-300 text-red-600 focus:ring-red-500">
                 </label>
 
@@ -502,6 +508,10 @@
                            {{ old('show_in_weather_feed') ? 'checked' : '' }}
                            class="h-5 w-5 rounded border-blue-300 text-blue-600 focus:ring-blue-500">
                 </label>
+
+                @if ($role === 'admin')
+                    @include('components.announcement-photo-input', ['announcement' => null])
+                @endif
 
                 <div class="flex justify-end gap-3 border-t border-slate-200 pt-5">
                     <button type="button"
@@ -532,6 +542,7 @@
             list.querySelectorAll('input[type="checkbox"][name="barangay_ids[]"]').forEach((box) => {
                 if (!box.disabled) {
                     box.checked = checked;
+                    box.dispatchEvent(new Event('change', { bubbles: true }));
                 }
             });
         }

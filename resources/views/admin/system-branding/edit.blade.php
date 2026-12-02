@@ -140,7 +140,7 @@
         </div>
 
         <p class="mb-4 text-sm text-slate-600">
-            {{ $customAuthBackgroundUrl ? 'Using an administrator-uploaded image.' : 'Using the original default background.' }}
+            {{ $customAuthBackgroundUrl ? 'Using a DERU-uploaded image.' : 'Using the original default background.' }}
         </p>
 
         <form method="POST"
@@ -188,7 +188,37 @@
             </form>
         @endif
     </div>
+    @php $sidebarArt = \App\Http\Controllers\SidebarBackgroundController::uploadedUrl($setting); @endphp
+    <section class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm" id="sidebar-background-settings">
+        <h2 class="text-lg font-bold text-slate-900">Sidebar Background</h2>
+        <div class="mt-4 flex flex-wrap gap-5 items-start">
+            <div id="tn-sidebar-preview" class="tn-sidebar-preview" @if($sidebarArt) style="background-image:linear-gradient(rgba(8,15,34,.65),rgba(8,15,34,.82)),url('{{ $sidebarArt }}')" @endif>
+                <strong>{{ $setting->system_name }}</strong><span>Dashboard</span><span>Incidents</span><span>Announcements</span>
+            </div>
+            <div class="min-w-0 flex-1">
+                <form method="POST" action="{{ route('admin.system-branding.sidebar-background.update') }}" enctype="multipart/form-data" class="space-y-4" data-tn-draft>
+                    @csrf
+                    <label for="sidebar_background" class="block text-sm font-bold text-slate-700">Vertical background image</label>
+                    <input type="file" id="sidebar_background" name="sidebar_background" accept="image/jpeg,image/png,image/webp" required class="mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-700 shadow-sm file:mr-4 file:rounded-lg file:border-0 file:bg-blue-50 file:px-4 file:py-2 file:text-sm file:font-bold file:text-blue-700 hover:file:bg-blue-100">
+                    @error('sidebar_background') <p class="text-sm text-red-700">{{ $message }}</p> @enderror
+                    <button type="submit" class="rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white">Apply Sidebar Background</button>
+                </form>
+                @if($sidebarArt)
+                <form method="POST" action="{{ route('admin.system-branding.sidebar-background.reset') }}" class="mt-3">
+                    @csrf @method('DELETE')
+                    <button type="submit" class="rounded-xl border border-slate-300 px-5 py-3 text-sm font-bold">Restore Default Sidebar</button>
+                </form>
+                @endif
+            </div>
+        </div>
+    </section>
+    <script>
+        (()=>{const field=document.getElementById('sidebar_background'),preview=document.getElementById('tn-sidebar-preview');if(!field||!preview)return;
+        const original=preview.style.backgroundImage;let url=null;
+        const refresh=()=>{if(url)URL.revokeObjectURL(url);url=null;const f=field.files?.[0];if(!f){preview.style.backgroundImage=original;return;}
+        url=URL.createObjectURL(f);preview.style.backgroundImage=`linear-gradient(rgba(8,15,34,.65),rgba(8,15,34,.82)),url("${url}")`;};
+        field.addEventListener('change',refresh);field.form?.addEventListener('tn:draft-restored',refresh);window.addEventListener('pagehide',()=>{if(url)URL.revokeObjectURL(url);},{once:true});})();
+    </script>
 </div>
-
 
 @endsection

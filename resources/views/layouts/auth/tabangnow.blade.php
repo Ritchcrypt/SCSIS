@@ -31,7 +31,7 @@
 @endphp
 
 <!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
+<html data-tn-auth-shell lang="{{ str_replace('_', '-', app()->getLocale()) }}">
     <head>
         @include('partials.head')
 
@@ -61,5 +61,6 @@
         </main>
 
         @fluxScripts
-    </body>
+        @include('components.website-form-drafts')
+</body>
 </html>

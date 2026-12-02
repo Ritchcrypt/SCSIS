@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Incident;
 use App\Models\Status;
+use App\Services\OfficialWorkService;
 use App\Support\SafeDatabaseIdentifier;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -110,7 +111,7 @@ $resolvedIncidents = ! empty($resolvedStatusIds)
         | This counts only records where the real duty/status field says On Duty.
         */
 
-        $tanodOnDuty = app(\App\Services\TanodDutyCounter::class)->currentCount();
+
 
         /*
         |--------------------------------------------------------------------------
@@ -136,7 +137,7 @@ $resolvedIncidents = ! empty($resolvedStatusIds)
             'activeIncidents' => $activeIncidents,
             'resolvedIncidents' => $resolvedIncidents,
             'criticalIncidents' => $criticalIncidents,
-            'tanodOnDuty' => $tanodOnDuty,
+            'officialsOnDuty' => OfficialWorkService::onDutyCount(),
             'recentIncidents' => $recentIncidents,
         ]);
     }

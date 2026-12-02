@@ -15,7 +15,7 @@
             </h1>
 
             <p class="mt-2 max-w-3xl text-sm text-slate-600">
-                Manage DERU, official, tanod, and resident accounts.
+                Manage DERU, official, and resident accounts. Retired accounts remain available for manual review.
             </p>
         </div>
 
@@ -81,7 +81,7 @@
                        type="text"
                        name="search"
                        value="{{ request('search') }}"
-                       placeholder="Search name, email, contact, address..."
+
                        class="w-full rounded-xl border border-slate-300 px-4 py-2.5 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100">
             </div>
 
@@ -185,6 +185,13 @@
                     @forelse ($users as $userRecord)
                         @php
                             $isOnline = false;
+                            $lastActiveText = 'Last active unavailable';
+                            try {
+                                $seen = $userRecord->last_seen_at ? \Illuminate\Support\Carbon::parse($userRecord->last_seen_at) : null;
+                                $stored = $userRecord->website_last_active_at ? \Illuminate\Support\Carbon::parse($userRecord->website_last_active_at) : null;
+                                if ($stored && (!$seen || $stored->gt($seen))) $seen = $stored;
+                                if ($seen) $lastActiveText = 'Last active '.$seen->diffForHumans();
+                            } catch (\Throwable) {}
 
                             if (
                                 Schema::hasColumn('users', 'last_seen_at')
@@ -211,7 +218,7 @@
                                         @if ($profilePhotoUrl)
                                             <img src="{{ $profilePhotoUrl }}"
                                                  alt="{{ $userRecord->name }} profile photo"
-                                                 class="h-10 w-10 rounded-full border border-slate-200 object-cover shadow-sm"
+                                                 class="h-10 w-10 rounded-full object-cover"
                                                  onerror="this.classList.add('hidden'); this.nextElementSibling.classList.remove('hidden');">
 
                                             <div class="hidden h-10 w-10 items-center justify-center rounded-full bg-blue-950 text-sm font-bold text-white shadow-sm">
@@ -308,6 +315,9 @@
                                     <span data-user-presence-label>
                                         {{ $isOnline ? 'Online' : 'Offline' }}
                                     </span>
+                                </span>
+                                <span data-user-presence-last-seen class="mt-1 block text-xs text-slate-500">
+                                    {{ $isOnline ? 'Active now' : $lastActiveText }}
                                 </span>
                                 @if (strtolower((string) $userRecord->role) === 'resident')
                                     @php $reviewStatus = strtolower(trim((string) ($userRecord->registration_review_status ?? ''))); @endphp
@@ -544,7 +554,7 @@ document.addEventListener('DOMContentLoaded', function () {
         let presenceTimer = null;
         let presenceRequest = null;
 
-        function setPresenceBadge(cell, online) {
+        function setPresenceBadge(cell, online, lastSeen, serverTime) {
             if (!cell) {
                 return;
             }
@@ -567,6 +577,18 @@ document.addEventListener('DOMContentLoaded', function () {
 
             label.textContent = online ? 'Online' : 'Offline';
             cell.dataset.userPresenceOnline = online ? '1' : '0';
+            const last = cell.querySelector('[data-user-presence-last-seen]');
+            if(last){
+                const seen=Date.parse(lastSeen), now=Date.parse(serverTime);
+                if(!Number.isFinite(seen))last.textContent='Last active unavailable';
+                else if(online)last.textContent='Active now';
+                else {
+                    const minutes=Math.max(0,Math.floor(((Number.isFinite(now)?now:Date.now())-seen)/60000));
+                    const value=minutes<60?minutes:minutes<1440?Math.floor(minutes/60):Math.floor(minutes/1440);
+                    const unit=minutes<60?'min':minutes<1440?'hr':'day';
+                    last.textContent=minutes===0?'Last active just now':`Last active ${value} ${unit}${value===1?'':'s'} ago`;
+                }
+            }
         }
 
         async function refreshUserPresence() {
@@ -610,7 +632,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
                         setPresenceBadge(
                             cell,
-                            users[userId]?.online === true
+                            users[userId]?.online === true, users[userId]?.last_active_at ?? users[userId]?.last_seen_at, payload.server_time
                         );
                     });
 

@@ -33,10 +33,12 @@
     </div>
 
     <form method="POST"
-          action="{{ route('admin.announcements.update', $announcement) }}"
+          action="{{ route('admin.announcements.update', $announcement) }}" enctype="multipart/form-data"
           class="space-y-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
         @csrf
         @method('PATCH')
+
+        @include('components.announcement-photo-input', ['announcement' => $announcement])
 
         <div>
             <label for="edit_announcement_title" class="mb-2 block text-sm font-bold text-slate-700">Title *</label>

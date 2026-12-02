@@ -338,7 +338,6 @@ class ProfileController extends Controller
                     'admin',
                     'official',
                     'dao',
-                    'tanod',
                     'resident',
                 ],
                 true
@@ -563,7 +562,6 @@ class ProfileController extends Controller
                 [
                     'official',
                     'dao',
-                    'tanod',
                     'resident',
                 ],
                 true

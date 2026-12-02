@@ -91,6 +91,8 @@ class AppServiceProvider extends ServiceProvider
             fn (User $user): bool => $user->isActive() && $user->isAdmin()
         );
 
+        Gate::define('viewWebsiteReports', fn (User $user): bool => $user->isActive() && ($user->isAdmin() || $user->isOfficial()));
+
         Gate::define(
             'manageSystemBranding',
             fn (User $user): bool => $user->isActive() && $user->isAdmin()

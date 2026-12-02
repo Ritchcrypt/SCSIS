@@ -16,10 +16,9 @@ class ResidentAgeAdminVerificationTest extends TestCase
     {
         $this->get('/register')
             ->assertOk()
-            ->assertSee('Resident age requirement')
-            ->assertSee('Date of birth')
-            ->assertSee('18 years old or older')
-            ->assertSee('I certify that the date of birth I entered is accurate');
+            ->assertSee('Date of birth (18+)')
+            ->assertDontSee('I certify that the date of birth I entered is accurate')
+            ->assertDontSee('wire:model="age_confirmation"', false);
     }
 
     public function test_under_18_resident_is_rejected_before_account_creation(): void
@@ -43,10 +42,6 @@ class ResidentAgeAdminVerificationTest extends TestCase
                 now()
                     ->subYears(17)
                     ->toDateString()
-            )
-            ->set(
-                'age_confirmation',
-                true
             )
             ->set(
                 'password',
@@ -100,10 +95,6 @@ class ResidentAgeAdminVerificationTest extends TestCase
             ->set(
                 'date_of_birth',
                 $dob
-            )
-            ->set(
-                'age_confirmation',
-                true
             )
             ->set(
                 'password',

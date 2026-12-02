@@ -38,10 +38,12 @@ class AuthenticationTest extends TestCase
     {
         $user = User::factory()->create();
 
-        $this->post('/login', [
-            'email' => $user->email,
-            'password' => 'wrong-password',
-        ]);
+        LivewireVolt::test('auth.login')
+            ->set('email', $user->email)
+            ->set('password', 'wrong-password')
+            ->call('login')
+            ->assertHasErrors(['email'])
+            ->assertSee('Unable to sign in. Check your email and password, then try again.');
 
         $this->assertGuest();
     }

@@ -160,7 +160,7 @@ class MobileEmergencyAlertController extends Controller
         abort_unless(
             $user->isActive() && ($user->isAdmin() || $user->isOfficial()),
             403,
-            'Only active administrators and officials may manage Mobile SOS alerts.'
+            'Only active DERU and Official accounts may manage Mobile SOS alerts.'
         );
 
         return $user;

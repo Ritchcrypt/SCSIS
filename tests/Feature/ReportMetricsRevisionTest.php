@@ -27,12 +27,15 @@ class ReportMetricsRevisionTest extends TestCase
                 )
             )
             ->assertOk()
-            ->assertSee('Total Incidents')
+            ->assertSee('All Incidents')
             ->assertSee('Active Incidents')
             ->assertSee('Critical Incidents')
             ->assertSee('Resolved Incidents')
             ->assertSee('Distress Signals / SOS')
-            ->assertSee('Tanod On Duty');
+            ->assertSee('Resident Feedback')
+            ->assertSee('Officials On Duty')
+            ->assertDontSee('Legacy Response Duty')
+            ->assertDontSee('Tanod On Duty');
     }
 
     public function test_report_download_selection_routes_remain_available(): void

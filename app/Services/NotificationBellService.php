@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Schema;
 
 class NotificationBellService
 {
-    public function pulseForUser(?User $user): array
+    public function pulseForUser(?User $user, bool $includeAlertTier = false): array
     {
         if (
             ! $user
@@ -49,15 +49,30 @@ class NotificationBellService
                 ->first()
             : null;
 
+        $audioEvents = null;
+        if ($includeAlertTier && Schema::hasColumn('notifications', 'web_audio_event')) {
+            $audioEvents = UserNotification::query()->where('user_id', (int) $user->id)
+                ->whereNotNull('web_audio_event')->where('web_audio_event_at', '>=', now()->subMinutes(5))
+                ->where('is_read', false)->whereNotIn('type', ['case_created','case_updated','case_deleted'])
+                ->orderByDesc('web_audio_event_at')->orderByDesc('id')->limit(100)->get()
+                ->map(fn (UserNotification $n) => [
+                    'event' => $n->web_audio_event,
+                    'id' => (int) $n->id,
+                    'tier' => (int) $n->web_audio_actor_id === (int) $user->id ? 'silent' : app(FirebasePushService::class)->resolveAlertTier($n),
+                    'channel' => $n->type === 'mobile_emergency' ? 'emergency' : 'ordinary',
+                ])->values();
+        }
+
         return [
+            ...($includeAlertTier ? ['audio_events' => $audioEvents, 'audio_delivery_events' => WebsiteAudioDelivery::recent((int) $user->id)] : []),
             'latest_notification_id' => $latestNotification
                 ? (int) $latestNotification->id
                 : null,
-            'notification' => $this->formatPulseNotification($latestNotification),
+            'notification' => $this->formatPulseNotification($latestNotification, $includeAlertTier),
             'latest_emergency_notification_id' => $latestEmergencyNotification
                 ? (int) $latestEmergencyNotification->id
                 : null,
-            'emergency_notification' => $this->formatPulseNotification($latestEmergencyNotification),
+            'emergency_notification' => $this->formatPulseNotification($latestEmergencyNotification, $includeAlertTier),
         ];
     }
 
@@ -82,6 +97,49 @@ class NotificationBellService
             'fallback_url' => $this->dashboardUrl($user),
             'can_open' => Route::has('notifications.open'),
         ];
+    }
+
+    /** Website history only; keep the mobile unread-only contract unchanged. */
+    public function forWebsiteUser(?User $user): array
+    {
+        if (! $user || ! Schema::hasTable('notifications')) {
+            return $this->forUser($user);
+        }
+
+        $unread = $this->latestUnreadNotifications($user);
+        $unreadIds = $unread->pluck('id')->flip();
+
+        // Preserve the existing one-card-per-source grouping. Prefer an unread
+        // record when a group contains both read and unread records.
+        $history = $unread->concat($this->latestUnreadNotifications($user, false))
+            ->unique(fn (UserNotification $notification) => $this->notificationGroupKey($notification))
+            ->sortByDesc('id')
+            ->values();
+
+        return [
+            'unread_count' => $unread->count(),
+            'notifications' => $history->map(function (UserNotification $notification) use ($user, $unreadIds): array {
+                $item = $this->formatNotification($notification, $user);
+                $item['is_read'] = ! $unreadIds->has($notification->id);
+
+                return $item;
+            })->values(),
+            'fallback_url' => $this->dashboardUrl($user),
+            'can_open' => Route::has('notifications.open'),
+        ];
+    }
+
+    /** Delete only the authenticated user's visible notification history. */
+    public function deleteAllForWebsiteUser(User $user): int
+    {
+        if (! $user->isActive() || ! Schema::hasTable('notifications')) {
+            return 0;
+        }
+
+        return UserNotification::query()
+            ->where('user_id', (int) $user->id)
+            ->whereNotIn('type', ['case_created', 'case_updated', 'case_deleted'])
+            ->delete();
     }
 
     public function markAllUnreadAsRead(?User $user): int
@@ -165,13 +223,14 @@ class NotificationBellService
 
         return $query->delete();
     }
-    private function formatPulseNotification(?UserNotification $notification): ?array
+    private function formatPulseNotification(?UserNotification $notification, bool $includeAlertTier = false): ?array
     {
         if (! $notification) {
             return null;
         }
 
         return [
+            ...($includeAlertTier ? ['alert_tier' => app(FirebasePushService::class)->resolveAlertTier($notification)] : []),
             'id' => (int) $notification->id,
             'type' => strtolower(trim((string) ($notification->type ?? 'notification'))),
             'source_id' => $notification->source_id !== null
@@ -186,7 +245,7 @@ class NotificationBellService
         ];
     }
 
-    private function latestUnreadNotifications(User $user): Collection
+    private function latestUnreadNotifications(User $user, bool $unreadOnly = true): Collection
     {
         if (! Schema::hasColumn('notifications', 'user_id')) {
             return collect();
@@ -206,7 +265,7 @@ class NotificationBellService
             );
         }
 
-        if (Schema::hasColumn('notifications', 'is_read')) {
+        if ($unreadOnly && Schema::hasColumn('notifications', 'is_read')) {
             $query->where(function ($unreadQuery) {
                 $unreadQuery->where('is_read', false)
                     ->orWhere('is_read', 0)
@@ -222,15 +281,18 @@ class NotificationBellService
 
         return $query
             ->get()
-            ->unique(function (UserNotification $notification) {
-                $type = strtolower((string) ($notification->type ?? 'notification'));
-                $sourceId = $notification->source_id ?? null;
-
-                return $sourceId
-                    ? $type.':source:'.$sourceId
-                    : $type.':notification:'.$notification->id;
-            })
+            ->unique(fn (UserNotification $notification) => $this->notificationGroupKey($notification))
             ->values();
+    }
+
+    private function notificationGroupKey(UserNotification $notification): string
+    {
+        $type = strtolower((string) ($notification->type ?? 'notification'));
+        $sourceId = $notification->source_id ?? null;
+
+        return $sourceId
+            ? $type.':source:'.$sourceId
+            : $type.':notification:'.$notification->id;
     }
 
     private function formatNotification(UserNotification $notification, User $user): array

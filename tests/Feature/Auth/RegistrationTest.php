@@ -36,7 +36,6 @@ class RegistrationTest extends TestCase
             ->set('address', 'Poblacion, Dao, Capiz')
             ->set('barangay_id', (string) $barangay->id)
             ->set('date_of_birth', now()->subYears(20)->subDay()->toDateString())
-            ->set('age_confirmation', true)
             ->set('password', $password)
             ->set('password_confirmation', $password)
             ->call('register')

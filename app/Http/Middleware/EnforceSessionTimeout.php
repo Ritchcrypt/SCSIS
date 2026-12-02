@@ -60,11 +60,11 @@ class EnforceSessionTimeout
                 Schema::hasTable('users')
                 && Schema::hasColumn('users', 'last_seen_at')
             ) {
-                DB::table('users')
-                    ->where('id', $userId)
-                    ->update([
-                        'last_seen_at' => null,
-                    ]);
+                $values = ['last_seen_at' => null];
+                if (Schema::hasColumn('users', 'website_last_active_at') && $user->last_seen_at) {
+                    $values['website_last_active_at'] = $user->last_seen_at;
+                }
+                DB::table('users')->where('id', $userId)->update($values);
             }
 
             if ($isHeartbeatRequest || $request->expectsJson()) {
@@ -81,7 +81,10 @@ class EnforceSessionTimeout
                 );
         }
 
-        if (! $isHeartbeatRequest && ! $isLogoutRequest) {
+        // Automated chat refresh/read receipts must not extend the inactivity timeout.
+        $isChatBackgroundRequest = $request->routeIs('staff-chat.contacts', 'staff-chat.messages', 'staff-chat.read', 'staff-chat.typing', 'staff-chat.avatar', 'notifications.pulse', 'admin.users.presence', 'sidebar-module-badges.index', 'sidebar-module-badges.review', 'sidebar-background.image');
+
+        if (! $isHeartbeatRequest && ! $isLogoutRequest && ! $isChatBackgroundRequest) {
             $request->session()->put(
                 'security.last_activity_at',
                 $now

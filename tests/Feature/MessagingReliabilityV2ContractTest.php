@@ -9,7 +9,6 @@ class MessagingReliabilityV2ContractTest extends TestCase
     public function test_tanod_response_notifications_use_task_semantics(): void
     {
         foreach ([
-            app_path('Http/Controllers/TanodTaskController.php'),
             app_path('Http/Controllers/Api/V1/TanodTaskController.php'),
         ] as $path) {
             $source = (string) file_get_contents($path);

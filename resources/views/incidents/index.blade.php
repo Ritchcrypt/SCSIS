@@ -10,7 +10,6 @@
     $routePrefix = match ($role) {
         'admin' => 'admin',
         'official', 'dao' => 'official',
-        'tanod' => 'tanod',
         'resident' => 'resident',
         default => 'admin',
     };
@@ -96,7 +95,7 @@
                            type="text"
                            name="search"
                            value="{{ $filters['search'] ?? request('search') }}"
-                           placeholder="Search title, description, barangay..."
+
                            class="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100">
                 </div>
 

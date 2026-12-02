@@ -14,12 +14,12 @@ class SpaNavigationPilotTest extends TestCase
         $this->assertStringContainsString('request()->route()?->getName()', $view);
         $this->assertStringContainsString("'admin.announcements.index'", $view);
         $this->assertStringContainsString("'official.emergency-mode.index'", $view);
-        $this->assertStringContainsString("'tanod.tanod-tasks.index'", $view);
+        $this->assertStringNotContainsString("'tanod.tanod-tasks.index'", $view);
         $this->assertStringContainsString("'resident.announcements.index'", $view);
         $this->assertMatchesRegularExpression('/\$isSpaPilotLink\s*=\s*in_array\(/', $view);
         $routesMatch = [];
         $this->assertSame(1, preg_match('/\$spaPilotRoutes\s*=\s*\[(.*?)\];/s', $view, $routesMatch));
-        foreach (['map.index', 'incidents.index', 'reports.index', 'users.index', 'dashboard', 'profile.edit'] as $unsafe) {
+        foreach (['map.index', 'incidents.index', 'reports.index', 'users.index', 'dashboard', 'profile.edit', 'official.tasks.index', 'official.roster.index', 'official.alerts.index'] as $unsafe) {
             $this->assertStringNotContainsString($unsafe, $routesMatch[1]);
         }
     }

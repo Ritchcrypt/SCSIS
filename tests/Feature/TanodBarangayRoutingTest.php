@@ -142,18 +142,17 @@ class TanodBarangayRoutingTest extends TestCase
         );
     }
 
-    public function test_roster_page_contains_barangay_assignment_selector(): void
+    public function test_official_operations_pages_render_and_roster_has_barangay_selector(): void
     {
-        $admin = User::factory()->create([
-            'role' => 'admin',
+        $official = User::factory()->create([
+            'role' => 'official', 'is_active' => true, 'status' => true,
         ]);
 
-        $this->actingAs($admin)
-            ->get(route('admin.tanods.index'))
-            ->assertOk()
-            ->assertSee('Assigned Barangay')
-            ->assertSee('Agtambi')
-            ->assertSee('Duyoc');
+        $this->actingAs($official)->get(route('official.roster.index'))
+            ->assertOk()->assertSee('Official Roster')->assertSee('Operational barangay')
+            ->assertSee('Agtambi')->assertSee('Duyoc');
+        $this->get(route('official.alerts.index'))->assertOk()->assertSee('Operational Alerts');
+        $this->get(route('official.tasks.index'))->assertOk()->assertSee('Response Tasks');
     }
 
     private function barangay(

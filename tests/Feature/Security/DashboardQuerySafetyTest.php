@@ -91,20 +91,9 @@ class DashboardQuerySafetyTest extends TestCase
             $source
         );
 
-        $this->assertStringContainsString(
-            'SafeDatabaseIdentifier::approved',
-            $source
-        );
-
-        $this->assertStringContainsString(
-            "\$taskTable . '.title as task_title'",
-            $source
-        );
-
-        $this->assertMatchesRegularExpression(
-            '/\\$taskTable\\s*\\.\\s*\'\\.description as task_description\'/',
-            $source
-        );
+        $this->assertStringContainsString('SafeDatabaseIdentifier::wrap', $source);
+        $this->assertStringNotContainsString('function tanod(', $source);
+        $this->assertStringNotContainsString('function latestTanodTasks(', $source);
 
         $this->assertStringNotContainsString(
             'DB::raw($taskTable',

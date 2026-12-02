@@ -206,7 +206,7 @@
     }
 </style>
 <details class="tn-dao-curated-manager" @if($errors->any()) open @endif>
-  <summary>Manage external news links (Admin only)</summary>
+  <summary>Manage external news links (DERU only)</summary>
   @php
     $daoNewsLinkService = app(\App\Services\DashboardDaoNewsService::class);
     $daoNewsStorageError = false;
@@ -214,7 +214,7 @@
     catch (\RuntimeException $e) { $daoNewsStoredLinks = []; $daoNewsAudit = []; $daoNewsStorageError = true; }
   @endphp
   @if($daoNewsStorageError)
-    <p role="alert">The private news-links file needs recovery. Contact the administrator to verify and restore a matching versioned snapshot; never overwrite the audit key without its matching data file.</p>
+    <p role="alert">The private news-links file needs recovery. Contact DERU to verify and restore a matching versioned snapshot; never overwrite the audit key without its matching data file.</p>
   @endif
 
   @if(session('dao_news_status'))<p role="status">{{ session('dao_news_status') }}</p>@endif
@@ -225,7 +225,7 @@
   <form class="tn-dao-curated-manager__form" method="POST" action="{{ route('admin.dao-news-links.store') }}">
     @csrf
     <label class="tn-dao-curated-manager__url">Original source URL (HTTPS)
-      <input type="url" name="url" maxlength="1800" placeholder="https://pia.gov.ph/your-story" required></label>
+      <input type="url" name="url" maxlength="1800" required></label>
     <label>Update category
       <select name="topic" required>
         @foreach(\App\Services\DashboardDaoNewsService::TOPICS as $topic)
@@ -293,7 +293,7 @@
         <form method="POST" action="{{ route('admin.dao-news-links.store') }}">
           @csrf
           <input type="hidden" name="flag_id" value="{{ $entry['id'] }}">
-          <button type="submit" onclick="return confirm('Unpublish this article until an Admin verifies it again?')">Unpublish / flag changed</button>
+          <button type="submit" onclick="return confirm('Unpublish this article until DERU verifies it again?')">Unpublish / flag changed</button>
         </form>
         @endunless
         @if(!$approved && $trusted)
@@ -328,7 +328,7 @@
     <button type="button" class="tn-dao-curated-manager__toggle" data-tn-news-toggle
       aria-expanded="false" aria-controls="tn-dao-news-audit-panel">External news audit history (latest 40)</button>
     <div id="tn-dao-news-audit-panel" class="tn-dao-curated-manager__panel" data-tn-news-panel hidden>
-      <p>Private Admin-only history of additions, edits, reviews, link checks, unpublishing and removals. Signed audit records and recovery snapshots remain protected.</p>
+      <p>Private DERU-only history of additions, edits, reviews, link checks, unpublishing and removals. Signed audit records and recovery snapshots remain protected.</p>
       @if($daoNewsAudit === [])
         <p>No activity recorded yet; pre-upgrade edits were not historically logged.</p>
       @else

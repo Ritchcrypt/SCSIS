@@ -3,6 +3,8 @@
 use App\Models\Barangay;
 use App\Models\User;
 use App\Models\UserNotification;
+use App\Support\DaoBarangays;
+use Illuminate\Validation\Rule;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
@@ -26,8 +28,6 @@ public string $barangay_id = '';
 
 public string $date_of_birth = '';
 
-public bool $age_confirmation = false;
-
 public string $password = '';
 
     public string $password_confirmation = '';
@@ -39,6 +39,7 @@ public string $password = '';
     {
         return [
             'barangays' => Barangay::query()
+                ->whereIn('barangay_name', DaoBarangays::names())
                 ->orderBy('barangay_name')
                 ->get(['id', 'barangay_name']),
         ];
@@ -128,7 +129,7 @@ $this->address = (string) preg_replace(
                 'barangay_id' => [
                 'required',
                 'integer',
-                'exists:barangays,id',
+                Rule::exists('barangays', 'id')->whereIn('barangay_name', DaoBarangays::names()),
             ],
 
                 'password' => [
@@ -163,6 +164,7 @@ $this->address = (string) preg_replace(
     'address' => $validated['address'],
     'barangay_id' => (int) $validated['barangay_id'],
     'date_of_birth' => $this->date_of_birth,
+    // Web registration records submission of a declared DOB, not ID verification.
     'age_attested_at' => now(),
     'password' => Hash::make($validated['password']),
     'role' => 'resident',
@@ -198,7 +200,7 @@ $this->address = (string) preg_replace(
                     'type' => 'user_registration',
                     'source_id' => $user->id,
                     'title' => 'New resident registration',
-                    'message' => "{$user->name} registered a resident account and is awaiting administrator approval.",
+                    'message' => "{$user->name} registered a resident account and is awaiting DERU approval.",
                     'is_read' => false,
                 ])->save();
             }
@@ -231,7 +233,7 @@ $this->address = (string) preg_replace(
 
         session()->flash(
             'status',
-            'Your resident account was created successfully and is awaiting administrator approval.'
+            'Your resident account was created successfully and is awaiting DERU approval.'
         );
 
         $this->redirectRoute('login', navigate: true);
@@ -251,8 +253,6 @@ $this->address = (string) preg_replace(
                 'date_of_birth' =>
                     $this->date_of_birth,
 
-                'age_confirmation' =>
-                    $this->age_confirmation,
             ],
             [
                 'date_of_birth' => [
@@ -268,9 +268,6 @@ $this->address = (string) preg_replace(
                             ->toDateString(),
                 ],
 
-                'age_confirmation' => [
-                    'accepted',
-                ],
             ],
             [
                 'date_of_birth.required' =>
@@ -285,8 +282,6 @@ $this->address = (string) preg_replace(
                 'date_of_birth.after_or_equal' =>
                     'Enter a plausible date of birth.',
 
-                'age_confirmation.accepted' =>
-                    'You must confirm that your date of birth is accurate and that you are at least 18 years old.',
             ]
         )->validate();
     }
@@ -317,7 +312,6 @@ $this->address = (string) preg_replace(
         <h1 class="tn21-login-title" style="font-size: clamp(24px, 3vw, 32px); line-height: 1.18;">
             Create a resident account
         </h1>
-        <p class="tn21-login-description">Register for access to TabangNow community services</p>
     </div>
 
     <x-auth-session-status
@@ -357,7 +351,7 @@ $this->address = (string) preg_replace(
                 score++;
             }
 
-            return score;
+            return value.length < 12 ? Math.min(score, 2) : score;
         },
 
         strengthLabel(value) {
@@ -403,7 +397,7 @@ $this->address = (string) preg_replace(
             required
             autofocus
             autocomplete="name"
-            placeholder="Enter your full name"
+
         />
     </div>
 
@@ -417,7 +411,7 @@ $this->address = (string) preg_replace(
             name="email"
             required
             autocomplete="email"
-            placeholder="email@example.com"
+
         />
     </div>
 
@@ -434,7 +428,7 @@ $this->address = (string) preg_replace(
             autocomplete="tel"
             inputmode="tel"
             maxlength="13"
-            placeholder="Example: 09123456789"
+
         />
     </div>
 
@@ -448,95 +442,135 @@ $this->address = (string) preg_replace(
             required
             autocomplete="street-address"
             maxlength="500"
-            placeholder="Enter complete address"
+
         />
     </div>
 </div>
 
-    {{-- Barangay of Residence: used for targeted community announcements --}}
-    <div class="grid gap-2">
-        <label for="barangay_id" class="text-sm font-semibold text-slate-800">
-            Barangay of Residence <span class="text-red-600" aria-hidden="true">*</span>
-        </label>
-
-        <select
-            wire:model="barangay_id"
-            id="barangay_id"
-            name="barangay_id"
-            required
-            class="h-11 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 text-sm text-slate-800 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
-        >
-            <option value="">Select the barangay where you currently live</option>
-            @foreach ($barangays as $barangay)
-                <option value="{{ $barangay->id }}">{{ $barangay->barangay_name }}</option>
-            @endforeach
-        </select>
-
-        <p class="text-xs leading-5 text-slate-500">
-            Your barangay determines which location-specific community announcements and notices you receive.
-        </p>
-
+    {{-- One searchable field; only an approved barangay ID is submitted. --}}
+    <div class="grid gap-2"
+        x-data="{
+            items: @js($barangays->map(fn ($barangay) => ['id' => (string) $barangay->id, 'name' => $barangay->barangay_name])->values()->all()),
+            selected: $wire.entangle('barangay_id'),
+            query: '', open: false, active: -1, above: false, menuHeight: 176,
+            init() {
+                this.query = this.items.find(item => item.id === String(this.selected))?.name || '';
+            },
+            normalize(value) {
+                return String(value || '').toLocaleLowerCase().trim().replace(/\s+/g, ' ');
+            },
+            get filtered() {
+                const current = this.items.find(item => item.id === String(this.selected));
+                if (current && this.query === current.name) return this.items;
+                const needle = this.normalize(this.query);
+                return this.items.filter(item => this.normalize(item.name).includes(needle));
+            },
+            showOptions() {
+                const bounds = this.$refs.searchField.getBoundingClientRect();
+                const viewportHeight = window.visualViewport?.height || window.innerHeight;
+                const below = viewportHeight - bounds.bottom - 12;
+                const above = bounds.top - 12;
+                this.above = below < 176 && above > below;
+                this.menuHeight = Math.max(48, Math.min(176, this.above ? above : below));
+                this.open = true;
+            },
+            search(value) {
+                this.query = value;
+                this.selected = '';
+                this.showOptions();
+                this.active = -1;
+            },
+            choose(item) {
+                if (!item) return;
+                this.selected = item.id;
+                this.query = item.name;
+                this.open = false;
+                this.active = -1;
+            },
+            finish() {
+                if (!this.open) return;
+                const exact = this.items.filter(item => this.normalize(item.name) === this.normalize(this.query));
+                if (!this.selected && exact.length === 1) this.choose(exact[0]);
+                this.open = false;
+                this.active = -1;
+            },
+            move(step) {
+                this.showOptions();
+                const length = this.filtered.length;
+                if (!length) { this.active = -1; return; }
+                this.active = this.active < 0 ? (step > 0 ? 0 : length - 1) : (this.active + step + length) % length;
+                this.$nextTick(() => {
+                    const option = document.getElementById('signup-barangay-option-' + this.filtered[this.active]?.id);
+                    const menu = this.$refs.optionsMenu;
+                    if (!option || !menu) return;
+                    const bounds = option.getBoundingClientRect();
+                    const viewport = menu.getBoundingClientRect();
+                    if (bounds.top < viewport.top) menu.scrollTop += bounds.top - viewport.top;
+                    else if (bounds.bottom > viewport.bottom) menu.scrollTop += bounds.bottom - viewport.bottom;
+                });
+            },
+            enter(event) {
+                if (!this.open) return;
+                event.preventDefault();
+                if (this.active >= 0) this.choose(this.filtered[this.active]);
+                else this.finish();
+            }
+        }"
+        @resize.window="if (open) showOptions()"
+        @click.outside="finish()"
+        @focusout="if (!$el.contains($event.relatedTarget)) finish()">
+        <label for="barangay_id" class="text-sm font-semibold text-slate-800">Barangay of Residence</label>
+        <div class="relative">
+            <input id="barangay_id" x-ref="searchField" type="text" role="combobox" aria-autocomplete="list"
+                aria-controls="signup-barangay-options" :aria-expanded="open ? 'true' : 'false'"
+                :aria-activedescendant="open && active >= 0 ? 'signup-barangay-option-' + filtered[active]?.id : null"
+                @error('barangay_id') aria-invalid="true" aria-describedby="signup-barangay-error" @enderror
+                autocomplete="off" required x-model="query"
+                @input="search($event.target.value)" @focus="showOptions(); active = -1"
+                @click="showOptions()" @keydown.down.prevent="move(1)" @keydown.up.prevent="move(-1)"
+                @keydown.enter="enter($event)" @keydown.escape.stop.prevent="open = false; active = -1"
+                class="h-11 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 text-sm text-slate-800 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                style="padding-right: 2.5rem;">
+            <button type="button" aria-label="Show barangays" tabindex="-1"
+                @mousedown.prevent @click="if (open) { finish(); } else { $refs.searchField?.focus({preventScroll: true}); showOptions(); active = -1; }"
+                class="absolute right-0 top-0 flex h-11 w-10 items-center justify-center text-slate-600"
+                style="position: absolute; right: 0; top: 0; height: 100%; width: 2.5rem; background: transparent; border: 0;">
+                <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m5 8 5 5 5-5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+        <div x-cloak x-show="open" x-ref="optionsMenu" class="rounded-xl border border-slate-300 bg-white text-slate-800 shadow-lg dark:bg-slate-800 dark:text-slate-100"
+            :style="{maxHeight: menuHeight + 'px', top: above ? 'auto' : 'calc(100% + 4px)', bottom: above ? 'calc(100% + 4px)' : 'auto'}"
+            style="position: absolute; left: 0; right: 0; z-index: 50; overflow-y: auto; overscroll-behavior: contain; padding: 0.25rem; border-block: 8px solid transparent; border-inline-end: 6px solid transparent; clip-path: inset(0 round .75rem); scrollbar-width: thin; scrollbar-color: #94a3b8 transparent;">
+            <div id="signup-barangay-options" role="listbox" aria-label="Barangays of Dao">
+                <template x-for="(item, index) in filtered" :key="item.id">
+                    <button type="button" role="option" tabindex="-1" :id="'signup-barangay-option-' + item.id"
+                        :aria-selected="String(selected) === item.id ? 'true' : 'false'"
+                        :class="active === index || String(selected) === item.id ? 'bg-blue-100 text-blue-900 dark:bg-blue-900 dark:text-white' : ''"
+                        @mousedown.prevent @click="choose(item)" @mouseenter="active = index"
+                        class="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-blue-100 dark:hover:bg-blue-900"
+                        style="display: block; width: 100%; text-align: left; padding: 0.55rem 0.75rem;"
+                        x-text="item.name"></button>
+                </template>
+            </div>
+            <p x-show="filtered.length === 0" role="status" class="px-3 py-2 text-sm">No matching barangays.</p>
+        </div>
+        </div>
         @error('barangay_id')
-            <p class="text-sm font-medium text-red-600">{{ $message }}</p>
+            <p id="signup-barangay-error" class="text-sm font-medium text-red-600">{{ $message }}</p>
         @enderror
     </div>
 
-    {{-- Resident Age Restriction --}}
-    <div class="rounded-xl border border-blue-200 bg-blue-50 p-4">
-        <div class="grid gap-4">
-            <div>
-                <h3 class="text-sm font-bold text-slate-900">
-                    Resident age requirement
-                </h3>
-
-                <p class="mt-1 text-xs leading-5 text-slate-600">
-                    Website resident registration is limited to persons
-                    18 years old or older. The information you submit is
-                    subject to administrator review before your account
-                    can be activated.
-                </p>
-            </div>
-
-            <flux:input
-                wire:model="date_of_birth"
-                id="date_of_birth"
-                :label="__('Date of birth')"
-                type="date"
-                name="date_of_birth"
-                required
-                autocomplete="bday"
-                min="{{ now()->subYears(120)->toDateString() }}"
-                max="{{ now()->subYears(18)->toDateString() }}"
-            />
-
-            <label
-                for="age_confirmation"
-                class="flex cursor-pointer items-start gap-3 rounded-lg border border-blue-200 bg-white p-3"
-            >
-                <input
-                    wire:model="age_confirmation"
-                    id="age_confirmation"
-                    name="age_confirmation"
-                    type="checkbox"
-                    value="1"
-                    required
-                    class="mt-1 h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-500"
-                >
-
-                <span class="text-xs leading-5 text-slate-700">
-                    I certify that the date of birth I entered is accurate
-                    and that I am at least 18 years old. I understand that
-                    false registration information may cause the account
-                    to be rejected or deactivated by the administrator.
-                </span>
-            </label>
-
-            @error('age_confirmation')
-                <p class="text-sm text-red-600">
-                    {{ $message }}
-                </p>
-            @enderror
-        </div>
+    <div class="grid gap-2">
+        <flux:input
+            wire:model="date_of_birth"
+            id="date_of_birth"
+            :label="__('Date of birth (18+)')"
+            type="date"
+            name="date_of_birth"
+            required
+            autocomplete="bday"
+            min="{{ now()->subYears(120)->toDateString() }}"
+            max="{{ now()->subYears(18)->toDateString() }}"
+        />
     </div>
     {{-- Password --}}
     <div class="grid gap-2">
@@ -549,87 +583,15 @@ $this->address = (string) preg_replace(
             name="password"
             required
             autocomplete="new-password"
-            placeholder="Create a secure password"
+
             viewable
         />
 
-        <div
-            class="tn-password-strength"
-            :class="strengthClass(passwordValue)"
-        >
-            <div class="tn-password-strength-heading">
+        <div data-tn-password-feedback-slot="strength" style="height: 1.5rem; min-height: 1.5rem; display: flex; align-items: center; min-width: 0;">
+            <div class="tn-password-strength-heading" x-show="passwordValue.length > 0" x-cloak
+                style="width: 100%; line-height: 1.25rem; white-space: nowrap;">
                 <span>Password strength</span>
-
-                <strong
-                    x-text="strengthLabel(passwordValue)"
-                    aria-live="polite"
-                ></strong>
-            </div>
-
-            <div
-                class="tn-password-strength-bar"
-                role="progressbar"
-                aria-label="Password strength"
-                aria-valuemin="0"
-                aria-valuemax="5"
-                :aria-valuenow="strengthScore(passwordValue)"
-            >
-                <span
-                    class="tn-password-strength-segment"
-                    :class="{ 'is-active': strengthScore(passwordValue) >= 1 }"
-                ></span>
-
-                <span
-                    class="tn-password-strength-segment"
-                    :class="{ 'is-active': strengthScore(passwordValue) >= 2 }"
-                ></span>
-
-                <span
-                    class="tn-password-strength-segment"
-                    :class="{ 'is-active': strengthScore(passwordValue) >= 3 }"
-                ></span>
-
-                <span
-                    class="tn-password-strength-segment"
-                    :class="{ 'is-active': strengthScore(passwordValue) >= 4 }"
-                ></span>
-
-                <span
-                    class="tn-password-strength-segment"
-                    :class="{ 'is-active': strengthScore(passwordValue) >= 5 }"
-                ></span>
-            </div>
-
-            <div class="tn-password-requirements">
-                <span
-                    :class="{ 'is-met': passwordValue.length >= 12 }"
-                >
-                    12+ characters
-                </span>
-
-                <span
-                    :class="{ 'is-met': /[a-z]/.test(passwordValue) }"
-                >
-                    Lowercase
-                </span>
-
-                <span
-                    :class="{ 'is-met': /[A-Z]/.test(passwordValue) }"
-                >
-                    Uppercase
-                </span>
-
-                <span
-                    :class="{ 'is-met': /[0-9]/.test(passwordValue) }"
-                >
-                    Number
-                </span>
-
-                <span
-                    :class="{ 'is-met': /[^A-Za-z0-9]/.test(passwordValue) }"
-                >
-                    Symbol
-                </span>
+                <strong :class="strengthClass(passwordValue)" x-text="strengthLabel(passwordValue)" aria-live="polite"></strong>
             </div>
         </div>
     </div>
@@ -645,76 +607,22 @@ $this->address = (string) preg_replace(
             name="password_confirmation"
             required
             autocomplete="new-password"
-            placeholder="Repeat your password"
+
             viewable
         />
 
-        <div
-            class="tn-password-strength"
-            :class="strengthClass(confirmationValue)"
-        >
-            <div class="tn-password-strength-heading">
-                <span>Confirmation strength</span>
-
-                <strong
-                    x-text="strengthLabel(confirmationValue)"
-                    aria-live="polite"
-                ></strong>
-            </div>
-
-            <div
-                class="tn-password-strength-bar"
-                role="progressbar"
-                aria-label="Password confirmation strength"
-                aria-valuemin="0"
-                aria-valuemax="5"
-                :aria-valuenow="strengthScore(confirmationValue)"
-            >
-                <span
-                    class="tn-password-strength-segment"
-                    :class="{ 'is-active': strengthScore(confirmationValue) >= 1 }"
-                ></span>
-
-                <span
-                    class="tn-password-strength-segment"
-                    :class="{ 'is-active': strengthScore(confirmationValue) >= 2 }"
-                ></span>
-
-                <span
-                    class="tn-password-strength-segment"
-                    :class="{ 'is-active': strengthScore(confirmationValue) >= 3 }"
-                ></span>
-
-                <span
-                    class="tn-password-strength-segment"
-                    :class="{ 'is-active': strengthScore(confirmationValue) >= 4 }"
-                ></span>
-
-                <span
-                    class="tn-password-strength-segment"
-                    :class="{ 'is-active': strengthScore(confirmationValue) >= 5 }"
-                ></span>
-            </div>
-
-            <div
-                class="tn-password-match"
-                x-show="confirmationValue.length > 0"
-                x-cloak
-                :class="passwordsMatch() ? 'is-match' : 'is-mismatch'"
-                aria-live="polite"
-            >
-                <span
-                    x-text="passwordsMatch()
-                        ? 'Passwords match'
-                        : 'Passwords do not match'"
-                ></span>
+        <div data-tn-password-feedback-slot="match" style="height: 1.5rem; min-height: 1.5rem; display: flex; align-items: center; min-width: 0;">
+            <div class="tn-password-match" x-show="confirmationValue.length > 0" x-cloak
+                :class="passwordsMatch() ? 'is-match' : 'is-mismatch'" aria-live="polite"
+                style="width: 100%; line-height: 1.25rem; white-space: nowrap;">
+                <span x-text="passwordsMatch() ? 'Passwords match' : 'Passwords do not match'"></span>
             </div>
         </div>
     </div>
 
     {{-- Account Approval Notice --}}
-    <div class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
-        New resident accounts require administrator approval before login.
+    <div class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-center text-sm text-amber-800">
+        DERU approval is required before login.
     </div>
 
     {{-- Submit --}}

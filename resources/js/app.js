@@ -135,297 +135,96 @@ function createPreviewContainer(input) {
 
 (function () {
     const namespace = 'tabangnow.scroll';
-
-
-
-    /*
-    |--------------------------------------------------------------------------
-    | Public Authentication Page Guard
-    |--------------------------------------------------------------------------
-    | Login, registration, password reset, and verification pages must always
-    | begin at the top. Dashboard/module scroll restoration remains unchanged.
-    */
-
-    if (document.body?.classList.contains('tn-auth-body')) {
-        const currentPage = `${window.location.pathname}${window.location.search}`;
-
-        try {
-            window.sessionStorage.removeItem(`${namespace}.pending`);
-            window.sessionStorage.removeItem(`${namespace}.exact.${currentPage}`);
-        } catch (error) {
-            // Authentication must remain functional when storage is unavailable.
-        }
-
-        if ('scrollRestoration' in window.history) {
-            window.history.scrollRestoration = 'auto';
-        }
-
-        window.scrollTo({
-            left: 0,
-            top: 0,
-            behavior: 'auto',
-        });
-
-        return;
-    }
     const pendingKey = `${namespace}.pending`;
-    const exactKeyPrefix = `${namespace}.exact.`;
     const restoreLifetimeMs = 5 * 60 * 1000;
+    const isAuthPage = document.body?.classList.contains('tn-auth-body');
 
-    let saveTimer = null;
-    let hasRestored = false;
-
-    function now() {
-        return Date.now();
-    }
-
-    function currentPageKey() {
-        return `${window.location.pathname}${window.location.search}`;
-    }
-
-    function exactKey() {
-        return `${exactKeyPrefix}${currentPageKey()}`;
-    }
-
-    function canUseStorage() {
-        try {
-            const testKey = `${namespace}.test`;
-            window.sessionStorage.setItem(testKey, '1');
-            window.sessionStorage.removeItem(testKey);
-
-            return true;
-        } catch (error) {
-            return false;
-        }
-    }
-
-    if (!canUseStorage()) {
-        return;
-    }
-    
+    // Native history restoration owns reloads and Back/Forward. Never fight
+    // browser scrolling with a series of delayed scrollTo calls.
     if ('scrollRestoration' in window.history) {
-    window.history.scrollRestoration = 'manual';
-}
-
-    function getScrollPosition() {
-        return {
-            x: window.scrollX || window.pageXOffset || 0,
-            y: window.scrollY || window.pageYOffset || 0,
-            path: window.location.pathname,
-            page: currentPageKey(),
-            savedAt: now(),
-        };
+        window.history.scrollRestoration = 'auto';
     }
 
-    function saveExactPosition() {
-        try {
-            window.sessionStorage.setItem(exactKey(), JSON.stringify(getScrollPosition()));
-        } catch (error) {
-            // Ignore storage write failures.
-        }
-    }
-
-    function savePendingPosition() {
-        try {
-            const position = getScrollPosition();
-
-            position.expiresAt = now() + restoreLifetimeMs;
-
-            window.sessionStorage.setItem(pendingKey, JSON.stringify(position));
-            saveExactPosition();
-        } catch (error) {
-            // Ignore storage write failures.
-        }
-    }
-
-    function readJson(key) {
-        try {
-            const raw = window.sessionStorage.getItem(key);
-
-            return raw ? JSON.parse(raw) : null;
-        } catch (error) {
-            return null;
-        }
-    }
-
-    function removeKey(key) {
-        try {
-            window.sessionStorage.removeItem(key);
-        } catch (error) {
-            // Ignore storage remove failures.
-        }
-    }
-
-    function isUsablePosition(position) {
-        if (!position || typeof position !== 'object') {
-            return false;
-        }
-
-        if (typeof position.y !== 'number' || Number.isNaN(position.y)) {
-            return false;
-        }
-
-        if (position.expiresAt && now() > position.expiresAt) {
-            return false;
-        }
-
-        return true;
-    }
-
-    function shouldRestorePending(position) {
-        if (!isUsablePosition(position)) {
-            return false;
-        }
-
-        /*
-         * Restore only when returning to the same module/path.
-         * This prevents sidebar navigation from opening another module halfway down.
-         */
-        return position.path === window.location.pathname;
-    }
-
-    function restoreTo(position) {
-    if (!isUsablePosition(position) || hasRestored) {
+    if (isAuthPage) {
+        try { window.sessionStorage.removeItem(pendingKey); } catch (_) {}
         return;
     }
 
-    hasRestored = true;
-
-    const targetX = Math.max(0, position.x || 0);
-    const targetY = Math.max(0, position.y || 0);
-    const root = document.documentElement;
-    const previousScrollBehavior = root.style.scrollBehavior;
-
-    root.style.scrollBehavior = 'auto';
-
-    const scrollNow = function () {
-        window.scrollTo({
-            left: targetX,
-            top: targetY,
-            behavior: 'auto',
+    (function installSamePageScrollKeeper() {
+        const account = () => document.querySelector('meta[name="notification-user-id"]')?.content || '';
+        const navigationType = () => window.performance?.getEntriesByType?.('navigation')?.[0]?.type || 'navigate';
+        let userInteracted = false;
+        let restored = false;
+        const markInteraction = () => { userInteracted = true; };
+        // Any user scroll gesture takes precedence over restoration.
+        for (const name of ['wheel', 'touchstart', 'pointerdown', 'keydown']) {
+            window.addEventListener(name, markInteraction, { passive: true, capture: true, once: true });
+        }
+        function clearPending() {
+            try { window.sessionStorage.removeItem(pendingKey); } catch (_) {}
+        }
+        function remember(event) {
+            if (!account()) return;
+            const entry = JSON.stringify({
+                account: account(), path: window.location.pathname,
+                x: window.scrollX, y: window.scrollY,
+                expiresAt: Date.now() + restoreLifetimeMs,
+            });
+            try {
+                window.sessionStorage.setItem(pendingKey, entry);
+                // A later event handler may cancel the form or link. Do not
+                // leave a stale scroll request behind for a future page load.
+                queueMicrotask(() => {
+                    if (event.defaultPrevented && window.sessionStorage.getItem(pendingKey) === entry) clearPending();
+                });
+            } catch (_) {}
+        }
+        function restoreOnce() {
+            if (restored) return;
+            restored = true;
+            let entry;
+            try { entry = JSON.parse(window.sessionStorage.getItem(pendingKey) || 'null'); } catch (_) {}
+            clearPending();
+            if (navigationType() !== 'navigate' || window.location.hash || userInteracted || !entry ||
+                !account() || entry.account !== account() || entry.path !== window.location.pathname ||
+                !Number.isFinite(entry.expiresAt) || entry.expiresAt < Date.now() ||
+                !Number.isFinite(entry.x) || !Number.isFinite(entry.y)) return;
+            const x = Math.max(0, entry.x);
+            const y = Math.max(0, entry.y);
+            // One immediate jump for a new same-path filter/POST redirect only.
+            // No requestAnimationFrame or delayed scroll reset follows this call.
+            if (Math.abs(window.scrollX - x) > 1 || Math.abs(window.scrollY - y) > 1) {
+                window.scrollTo({ left: x, top: y, behavior: 'instant' });
+            }
+        }
+        document.addEventListener('click', event => {
+            if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+            const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
+            if (!link || link.hasAttribute('download') || link.hasAttribute('data-no-scroll-restore') || (link.target && link.target !== '_self')) return;
+            const href = link.getAttribute('href');
+            if (!href || href.startsWith('#')) return;
+            const url = new URL(link.href, window.location.href);
+            if (url.origin !== window.location.origin || url.pathname !== window.location.pathname || url.hash) return;
+            remember(event);
         });
-    };
-
-    scrollNow();
-
-    requestAnimationFrame(scrollNow);
-    window.setTimeout(scrollNow, 40);
-    window.setTimeout(scrollNow, 120);
-    window.setTimeout(scrollNow, 250);
-
-    window.setTimeout(function () {
-        root.style.scrollBehavior = previousScrollBehavior;
-    }, 300);
-}
-
-    function restorePosition() {
-        if (window.location.hash) {
-            return;
+        document.addEventListener('submit', event => {
+            const form = event.target;
+            if (event.defaultPrevented || !(form instanceof HTMLFormElement) || form.hasAttribute('data-no-scroll-restore')) return;
+            const target = event.submitter?.getAttribute('formtarget') || form.target;
+            if (target && target !== '_self') return;
+            const action = new URL(event.submitter?.getAttribute('formaction') || form.action, window.location.href);
+            if (action.origin !== window.location.origin) return;
+            remember(event);
+        });
+        // Livewire owns its own scroll restoration and does not perform a new document load.
+        document.addEventListener('livewire:navigating', clearPending);
+        // Vite modules normally execute after parsing, before DOMContentLoaded.
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', restoreOnce, { once: true });
+        } else {
+            restoreOnce();
         }
-
-        const pendingPosition = readJson(pendingKey);
-
-        if (shouldRestorePending(pendingPosition)) {
-            removeKey(pendingKey);
-            restoreTo(pendingPosition);
-
-            return;
-        }
-
-        removeKey(pendingKey);
-
-        const exactPosition = readJson(exactKey());
-
-        if (isUsablePosition(exactPosition)) {
-            restoreTo(exactPosition);
-        }
-    }
-
-    function isModifiedClick(event) {
-        return event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0;
-    }
-
-    function shouldHandleLink(link, event) {
-        if (!link || isModifiedClick(event)) {
-            return false;
-        }
-
-        if (link.target && link.target !== '_self') {
-            return false;
-        }
-
-        if (link.hasAttribute('download')) {
-            return false;
-        }
-
-        if (link.hasAttribute('data-no-scroll-restore')) {
-            return false;
-        }
-
-        const href = link.getAttribute('href');
-
-        if (!href || href === '#' || href.startsWith('#')) {
-            return false;
-        }
-
-        let url;
-
-        try {
-            url = new URL(href, window.location.href);
-        } catch (error) {
-            return false;
-        }
-
-        if (url.origin !== window.location.origin) {
-            return false;
-        }
-
-        if (['mailto:', 'tel:', 'javascript:'].includes(url.protocol)) {
-            return false;
-        }
-
-        /*
-         * Only same-path links are restored globally.
-         * This covers pagination and filter links.
-         */
-        return url.pathname === window.location.pathname;
-    }
-
-    document.addEventListener('click', function (event) {
-        const link = event.target.closest('a');
-
-        if (shouldHandleLink(link, event)) {
-            savePendingPosition();
-        }
-    }, true);
-
-    document.addEventListener('submit', function (event) {
-        const form = event.target;
-
-        if (!form || form.hasAttribute('data-no-scroll-restore')) {
-            return;
-        }
-
-        savePendingPosition();
-    }, true);
-
-    window.addEventListener('scroll', function () {
-        if (saveTimer) {
-            window.clearTimeout(saveTimer);
-        }
-
-        saveTimer = window.setTimeout(saveExactPosition, 150);
-    }, { passive: true });
-
-    window.addEventListener('beforeunload', function () {
-        saveExactPosition();
-    });
-
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', restorePosition);
-    } else {
-        restorePosition();
-    }
+    })();
 
     /*
 |--------------------------------------------------------------------------

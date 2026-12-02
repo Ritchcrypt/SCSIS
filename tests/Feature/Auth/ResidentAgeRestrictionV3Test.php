@@ -16,10 +16,9 @@ class ResidentAgeRestrictionV3Test extends TestCase
     {
         $this->get('/register')
             ->assertOk()
-            ->assertSee('Resident age requirement')
-            ->assertSee('Date of birth')
-            ->assertSee('18 years old or older')
-            ->assertSee('I certify that the date of birth I entered is accurate');
+            ->assertSee('Date of birth (18+)')
+            ->assertDontSee('I certify that the date of birth I entered is accurate')
+            ->assertDontSee('wire:model="age_confirmation"', false);
     }
 
     public function test_adult_resident_can_register_with_attestation(): void
@@ -53,10 +52,6 @@ class ResidentAgeRestrictionV3Test extends TestCase
             ->set(
                 'date_of_birth',
                 $dateOfBirth
-            )
-            ->set(
-                'age_confirmation',
-                true
             )
             ->set(
                 'password',
@@ -128,10 +123,6 @@ class ResidentAgeRestrictionV3Test extends TestCase
                     ->toDateString()
             )
             ->set(
-                'age_confirmation',
-                true
-            )
-            ->set(
                 'password',
                 'TabangNow#2026Secure'
             )
@@ -152,47 +143,12 @@ class ResidentAgeRestrictionV3Test extends TestCase
         );
     }
 
-    public function test_attestation_checkbox_is_required(): void
+    public function test_missing_birth_date_is_rejected_without_checkbox(): void
     {
         Volt::test('auth.register')
-            ->set(
-                'name',
-                'Unchecked Resident'
-            )
-            ->set(
-                'email',
-                'unchecked.age.gate@example.com'
-            )
-            ->set(
-                'contact_number',
-                '09123456789'
-            )
-            ->set(
-                'address',
-                'Dao, Capiz'
-            )
-            ->set(
-                'date_of_birth',
-                now()
-                    ->subYears(24)
-                    ->toDateString()
-            )
-            ->set(
-                'age_confirmation',
-                false
-            )
-            ->set(
-                'password',
-                'TabangNow#2026Secure'
-            )
-            ->set(
-                'password_confirmation',
-                'TabangNow#2026Secure'
-            )
+            ->set('date_of_birth', '')
             ->call('register')
-            ->assertHasErrors([
-                'age_confirmation',
-            ]);
+            ->assertHasErrors(['date_of_birth' => 'required']);
     }
 
     public function test_implausible_declared_dob_is_rejected(): void
@@ -219,10 +175,6 @@ class ResidentAgeRestrictionV3Test extends TestCase
                 now()
                     ->subYears(121)
                     ->toDateString()
-            )
-            ->set(
-                'age_confirmation',
-                true
             )
             ->set(
                 'password',

@@ -83,7 +83,19 @@ class RbacAndRouteSecurityTest extends TestCase
     {
         foreach ([
             'official.map.index',
-            'official.tanods.index',
+            'official.reports.index',
+            'official.reports.live.pdf',
+            'official.roster.index',
+            'official.roster.duty',
+            'official.alerts.index',
+            'official.alerts.acknowledge',
+            'official.alerts.destroy',
+            'official.alerts.destroy-all',
+            'official.alerts.read-all',
+            'official.tasks.index',
+            'official.tasks.store',
+            'official.tasks.respond',
+            'official.tasks.status',
             'official.emergency-mode.store',
             'official.resident-complaints.update-status',
         ] as $routeName) {
@@ -91,10 +103,11 @@ class RbacAndRouteSecurityTest extends TestCase
         }
     }
 
-    public function test_sensitive_tanod_and_resident_routes_require_the_correct_role(): void
+    public function test_retired_tanod_routes_are_absent_and_resident_routes_are_protected(): void
     {
-        $this->assertProtectedRoute('tanod.tanod-alerts.index', 'tanod');
-        $this->assertProtectedRoute('tanod.tanod-tasks.respond', 'tanod');
+        foreach (['tanod.dashboard', 'tanod.tanod-alerts.index', 'tanod.tanod-tasks.respond', 'admin.tanods.index', 'official.tanods.index', 'admin.tanod-tasks.index'] as $retired) {
+            $this->assertFalse(Route::has($retired), $retired);
+        }
         $this->assertProtectedRoute('resident.resident-complaints.store', 'resident');
         $this->assertProtectedRoute('resident.incidents.store', 'resident');
     }
@@ -117,9 +130,11 @@ class RbacAndRouteSecurityTest extends TestCase
             ->get(route('official.map.index'))
             ->assertForbidden();
 
-        $this->actingAs($resident)
-            ->get(route('tanod.tanod-alerts.index'))
-            ->assertForbidden();
+        foreach ([$resident, $tanod, $this->activeUser('admin')] as $actor) {
+            foreach (['official.alerts.index', 'official.roster.index', 'official.tasks.index'] as $route) {
+                $this->actingAs($actor)->get(route($route))->assertForbidden();
+            }
+        }
     }
 
     public function test_inactive_accounts_are_logged_out_and_blocked(): void

@@ -178,9 +178,9 @@
             ],
             [
                 'key' => 'tanod',
-                'label' => 'Tanod On Duty',
+                'label' => 'Legacy Response Duty',
                 'value' => $tanodOnDuty ?? 0,
-                'helper' => 'Current Tanod roster duty status',
+                'helper' => 'Legacy roster duty status (mobile compatibility)',
             ],
         ];
     @endphp

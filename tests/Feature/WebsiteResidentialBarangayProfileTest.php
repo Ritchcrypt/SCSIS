@@ -18,7 +18,6 @@ class WebsiteResidentialBarangayProfileTest extends TestCase
             [
                 'admin',
                 'official',
-                'tanod',
                 'resident',
             ] as $role
         ) {
@@ -79,6 +78,9 @@ class WebsiteResidentialBarangayProfileTest extends TestCase
 
             auth()->logout();
         }
+        $retired = User::factory()->create(['role' => 'tanod', 'is_active' => true]);
+        $this->actingAs($retired)->get(route('profile.edit'))->assertForbidden();
+        $this->patch(route('profile.update'), ['name' => 'Unauthorized change'])->assertForbidden();
     }
 
     public function test_profile_view_uses_barangay_row_objects_correctly(): void

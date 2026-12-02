@@ -10,7 +10,7 @@
     $riskClass = match ($riskLevel) {
         'warning' => 'border-red-200 bg-red-50 text-red-800',
         'watch' => 'border-orange-200 bg-orange-50 text-orange-800',
-        'notice' => 'border-yellow-200 bg-yellow-50 text-yellow-800',
+        'notice' => 'border-sky-200 bg-sky-50 text-sky-800',
         default => 'border-green-200 bg-green-50 text-green-800',
     };
 
@@ -139,9 +139,9 @@
         </div>
     </div>
 
-    <div class="mt-5 rounded-2xl border {{ $riskClass }} p-4">
+    <div class="tn-weather-advisory mt-5 rounded-2xl border p-4" data-risk="{{ $riskLevel }}">
         <p class="text-sm font-black">
-            Automatic Weather Advisory
+            Weather Advisory
         </p>
 
         <p class="mt-1 text-sm leading-6">
@@ -163,9 +163,7 @@
                     Local Disaster Advisories from Announcements
                 </h3>
 
-                <p class="mt-1 text-sm text-slate-500">
-                    Weather, disaster, calamity, emergency, flood, typhoon, or evacuation announcements appear here.
-                </p>
+
             </div>
 
             @if ($announcementsUrl)
@@ -179,34 +177,18 @@
         @if ($advisories->count())
             <div class="mt-4 space-y-3">
                 @foreach ($advisories as $advisory)
-                    @php
-                        $severity = $advisory['severity'] ?? 'info';
-
-                        $advisoryClass = match ($severity) {
-                            'danger' => 'border-red-200 bg-red-50 text-red-800',
-                            'warning' => 'border-orange-200 bg-orange-50 text-orange-800',
-                            'watch' => 'border-yellow-200 bg-yellow-50 text-yellow-800',
-                            default => 'border-blue-200 bg-blue-50 text-blue-800',
-                        };
-                    @endphp
-
-                    <div class="rounded-2xl border p-4 {{ $advisoryClass }}">
-                        <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-                            <div>
-                                <p class="text-sm font-black">
-                                    {{ $advisory['title'] ?? 'Weather / Disaster Advisory' }}
-                                </p>
-
-                                <p class="mt-1 text-sm leading-6">
-                                    {{ $advisory['message'] ?? 'Please check the Announcements module for details.' }}
-                                </p>
-                            </div>
-
-                            <span class="inline-flex w-fit rounded-full bg-white/70 px-3 py-1 text-xs font-black uppercase">
-                                {{ ucfirst($severity) }}
-                            </span>
-                        </div>
-                    </div>
+                    <details open class="tn-weather-advisory rounded-2xl border p-4" data-risk="{{ match($advisory['severity'] ?? 'info') { 'danger'=>'warning', 'warning','watch'=>'watch', default=>'notice' } }}">
+                        <summary class="tn-weather-advisory-summary text-sm font-bold">
+                            <span class="min-w-0 break-words">{{ $advisory['title'] ?? 'Weather / Disaster Advisory' }} <small class="ml-2 font-normal text-slate-500">{{ ucfirst($advisory['severity'] ?? 'info') }}</small></span>
+                            <span class="tn-weather-advisory-chevron" aria-hidden="true">⌄</span>
+                        </summary>
+                        <p class="mt-2 text-sm leading-6 whitespace-pre-line break-words">
+                            {{ $advisory['message'] ?? 'Please check the Announcements module for details.' }}
+                        </p>
+                        @if (!empty($advisory['published_at']))
+                            <p class="mt-2 text-xs text-slate-500">{{ $advisory['published_at'] }}</p>
+                        @endif
+                    </details>
                 @endforeach
             </div>
         @else
@@ -216,7 +198,7 @@
                 </p>
 
                 <p class="mt-1 text-xs text-slate-500">
-                    Admin or official can post a disaster-related announcement in the Announcement module.
+                    DERU or Official can post a disaster-related announcement in the Announcement module.
                 </p>
             </div>
         @endif

@@ -30,9 +30,6 @@
         'official', 'dao' => \Illuminate\Support\Facades\Route::has('official.incidents.index')
             ? 'official.incidents.index'
             : null,
-        'tanod' => \Illuminate\Support\Facades\Route::has('tanod.incidents.index')
-            ? 'tanod.incidents.index'
-            : null,
         'resident' => \Illuminate\Support\Facades\Route::has('resident.incidents.index')
             ? 'resident.incidents.index'
             : null,

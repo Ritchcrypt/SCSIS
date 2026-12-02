@@ -400,6 +400,7 @@ class DeletedDataArchiveService
         $allowedPrefixes = match ($resourceType) {
             'incident' => ['incidents/evidence'],
             'resident_complaint' => ['resident-complaints'],
+            'announcement' => ['announcements/photos'],
             default => [],
         };
 
@@ -538,6 +539,10 @@ class DeletedDataArchiveService
     private function filePaths(string $resourceType, array $payload): array
     {
         $paths = [];
+
+        if ($resourceType === 'announcement') {
+            $paths[] = data_get($payload, 'root.row.photo_path');
+        }
 
         if ($resourceType === 'resident_complaint') {
             $rootRow = (array) data_get($payload, 'root.row', []);

@@ -7,6 +7,9 @@ use App\Models\Announcement;
 use App\Models\Barangay;
 use App\Models\User;
 use App\Models\UserNotification;
+use App\Rules\SecureUploadedFile;
+use App\Services\SecureUploadService;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use App\Support\DaoBarangays;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -133,6 +136,7 @@ class AnnouncementController extends Controller
     public function store(Request $request): RedirectResponse
     {
         Gate::authorize('create', Announcement::class);
+        abort_if($request->hasFile('photo') && ! $request->user()->isAdmin(), 403);
 
         if (
             ! Schema::hasTable('announcement_barangay')
@@ -147,6 +151,7 @@ class AnnouncementController extends Controller
         $validated = $request->validate([
             'title' => ['required', 'string', 'max:255'],
             'content' => ['required', 'string', 'max:5000'],
+            'photo' => ['nullable', 'file', new SecureUploadedFile('announcement_photo')],
             'category' => [
                 'required',
                 Rule::in(array_keys($this->categories())),
@@ -232,22 +237,33 @@ class AnnouncementController extends Controller
                 $showInWeatherFeed;
         }
 
-        $announcement = DB::transaction(
-            function () use (
-                $announcementData,
-                $targetBarangayIds
-            ): Announcement {
-                $announcement = Announcement::create(
-                    $announcementData
-                );
+        $photoPath = $this->storePhoto($request);
+        if ($photoPath !== null) {
+            $announcementData['photo_path'] = $photoPath;
+        }
 
-                $announcement
-                    ->targetBarangays()
-                    ->sync($targetBarangayIds);
+        try {
+            $announcement = DB::transaction(
+                function () use (
+                    $announcementData,
+                    $targetBarangayIds
+                ): Announcement {
+                    $announcement = Announcement::create(
+                        $announcementData
+                    );
 
-                return $announcement;
-            }
-        );
+                    $announcement
+                        ->targetBarangays()
+                        ->sync($targetBarangayIds);
+
+                    return $announcement;
+                }
+            );
+
+        } catch (\Throwable $exception) {
+            $this->deletePhoto($photoPath);
+            throw $exception;
+        }
 
         $announcement->load(
             'targetBarangays:id,barangay_name'
@@ -323,6 +339,7 @@ class AnnouncementController extends Controller
         $validated = $request->validate([
             'title' => ['required', 'string', 'max:255'],
             'content' => ['required', 'string', 'max:5000'],
+            'photo' => ['nullable', 'file', new SecureUploadedFile('announcement_photo')],
             'category' => ['required', Rule::in(array_keys($this->categories()))],
             'priority' => ['required', Rule::in(array_keys($this->priorities()))],
         ]);
@@ -341,36 +358,52 @@ class AnnouncementController extends Controller
 
         $newTitle = trim($validated['title']);
         $newContent = trim($validated['content']);
-        $textChanged = $announcement->title !== $newTitle
-            || $announcement->content !== $newContent;
+        $photoPath = $this->storePhoto($request);
+        $oldPhoto = null;
+        try {
+            DB::transaction(function () use (
+                &$announcement,
+                $photoPath,
+                &$oldPhoto,
+                $validated,
+                $newTitle,
+                $newContent
+            ): void {
+                // Serialize concurrent photo replacements on the same publication.
+                $announcement = Announcement::query()->lockForUpdate()->findOrFail($announcement->id);
+                $oldPhoto = $announcement->photo_path;
+                $textChanged = $announcement->title !== $newTitle || $announcement->content !== $newContent;
+                $changes = [
+                    'title' => $newTitle,
+                    'content' => $newContent,
+                    'category' => $validated['category'],
+                    'priority' => $validated['priority'],
+                ];
+                if ($photoPath !== null) {
+                    $changes['photo_path'] = $photoPath;
+                }
+                $announcement->update($changes);
 
-        DB::transaction(function () use (
-            $announcement,
-            $validated,
-            $newTitle,
-            $newContent,
-            $textChanged
-        ): void {
-            $announcement->update([
-                'title' => $newTitle,
-                'content' => $newContent,
-                'category' => $validated['category'],
-                'priority' => $validated['priority'],
-            ]);
-
-            // Keep existing bell text current without a new delivery, without
-            // triggering model observers, and without touching read states.
-            if ($textChanged && Schema::hasTable('notifications')) {
-                DB::table('notifications')
-                    ->where('source_id', $announcement->id)
-                    ->whereIn('type', ['announcement', 'calamity'])
-                    ->update([
-                        'title' => mb_substr($newTitle, 0, 150),
-                        'message' => $newContent,
-                        'updated_at' => now(),
-                    ]);
-            }
-        });
+                // Keep existing bell text current without a new delivery, without
+                // triggering model observers, and without touching read states.
+                if ($textChanged && Schema::hasTable('notifications')) {
+                    DB::table('notifications')
+                        ->where('source_id', $announcement->id)
+                        ->whereIn('type', ['announcement', 'calamity'])
+                        ->update([
+                            'title' => mb_substr($newTitle, 0, 150),
+                            'message' => $newContent,
+                            'updated_at' => now(),
+                        ]);
+                }
+            });
+        } catch (\Throwable $exception) {
+            $this->deletePhoto($photoPath);
+            throw $exception;
+        }
+        if ($photoPath !== null && $oldPhoto !== $photoPath) {
+            $this->deletePhoto($oldPhoto);
+        }
 
         $this->recordOperationalActivity(
             event: 'announcement.updated',
@@ -448,12 +481,15 @@ class AnnouncementController extends Controller
             'was_active' => (bool) $announcement->is_active,
         ];
 
-        DB::transaction(function () use ($announcement): void {
+        $photoPath = DB::transaction(function () use ($announcement): ?string {
             $lockedAnnouncement = Announcement::query()
                 ->lockForUpdate()
                 ->findOrFail($announcement->getKey());
-$lockedAnnouncement->delete();
+            $path = $lockedAnnouncement->photo_path;
+            $lockedAnnouncement->delete();
+            return $path;
         });
+        $this->deletePhoto($photoPath);
 
         $this->recordOperationalActivity(
             event: 'announcement.deleted',
@@ -658,6 +694,47 @@ $lockedAnnouncement->delete();
         }
     }
 
+    public function photo(Request $request, Announcement $announcement): BinaryFileResponse
+    {
+        Gate::authorize('view', $announcement);
+        $file = app(SecureUploadService::class)->resolve(
+            $announcement->photo_path,
+            ['announcements/photos'],
+            (array) config('secure_uploads.policies.announcement_photo.allowed_mime_types', [])
+        );
+        abort_unless($file, 404);
+        return response()->file($file['absolute_path'], [
+            'Content-Type' => $file['mime_type'],
+            'Content-Disposition' => 'inline',
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
+    private function storePhoto(Request $request): ?string
+    {
+        if (! $request->hasFile('photo')) {
+            return null;
+        }
+        if (! Schema::hasColumn('announcements', 'photo_path')) {
+            throw ValidationException::withMessages(['photo' => 'Announcement photo storage is not ready. Apply the announcement photo migration.']);
+        }
+        return app(SecureUploadService::class)->store($request->file('photo'), 'announcement_photo');
+    }
+
+    private function deletePhoto(?string $path): void
+    {
+        if (! $path) {
+            return;
+        }
+        try {
+            app(SecureUploadService::class)->delete($path, ['announcements/photos']);
+        } catch (\Throwable $exception) {
+            // Never report a successful database update as failed solely because cleanup failed.
+            Log::warning('Announcement photo cleanup failed.');
+        }
+    }
+
     private function deleteAnnouncementNotifications(
         Announcement $announcement
     ): void {
@@ -820,10 +897,9 @@ $lockedAnnouncement->delete();
     {
         return [
             'everyone' => 'Public / Everyone',
-            'tanod' => 'Tanod Only',
             'residents' => 'Residents Only',
             'official' => 'Officials Only',
-            'admin' => 'Admin Only',
+            'admin' => 'DERU Only',
         ];
     }
 
@@ -833,7 +909,6 @@ $lockedAnnouncement->delete();
             'everyone',
             'public',
             'all',
-            'tanod',
             'residents',
             'resident',
             'official',

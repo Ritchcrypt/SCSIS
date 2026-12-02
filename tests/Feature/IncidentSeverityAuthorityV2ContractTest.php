@@ -78,7 +78,7 @@ class IncidentSeverityAuthorityV2ContractTest extends TestCase
         );
 
         $this->assertStringContainsString(
-            'Severity will be assigned by an administrator or barangay official',
+            'Severity will be assigned by DERU or a barangay official',
             $source
         );
 

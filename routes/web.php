@@ -18,9 +18,6 @@ use App\Http\Controllers\ResidentComplaintController;
 use App\Http\Controllers\DashboardWelcomeImageController;
 use App\Http\Controllers\RoleDashboardController;
 use App\Http\Controllers\SystemBrandingController;
-use App\Http\Controllers\TanodAlertController;
-use App\Http\Controllers\TanodRosterController;
-use App\Http\Controllers\TanodTaskController;
 use App\Http\Controllers\ThemePreferenceController;
 use App\Http\Controllers\UserManagementController;
 use Illuminate\Support\Facades\Auth;
@@ -58,12 +55,38 @@ Route::get('/download/apk', [PublicDownloadController::class, 'apk'])
 */
 
 Route::middleware(['auth', 'active.user'])->group(function () {
+    Route::get('/system-branding/sidebar-background', [\App\Http\Controllers\SidebarBackgroundController::class,'show'])->name('sidebar-background.image');
+    Route::post(
+        '/notifications/delete-all',
+        [\App\Http\Controllers\NotificationOpenController::class, 'destroyAll']
+    )->middleware('throttle:10,1')->name('notifications.destroy-all');
+
+    Route::prefix('staff-chat')->name('staff-chat.')->middleware('role:admin,official,dao')->group(function () {
+        Route::get('/contacts', [\App\Http\Controllers\StaffChatController::class, 'contacts'])
+            ->middleware('throttle:90,1,staff-chat-read')->name('contacts');
+        Route::get('/{peer}/avatar', [\App\Http\Controllers\StaffChatController::class, 'avatar'])
+            ->whereNumber('peer')->middleware('throttle:180,1,staff-chat-avatar')->name('avatar');
+        Route::get('/{peer}/messages', [\App\Http\Controllers\StaffChatController::class, 'messages'])
+            ->whereNumber('peer')->middleware('throttle:90,1,staff-chat-read')->name('messages');
+        Route::post('/{peer}/messages', [\App\Http\Controllers\StaffChatController::class, 'send'])
+            ->whereNumber('peer')->middleware('throttle:20,1,staff-chat-send')->name('send');
+        Route::delete('/{peer}/conversation', [\App\Http\Controllers\StaffChatController::class, 'deleteConversation'])
+            ->whereNumber('peer')->middleware('throttle:10,1,staff-chat-delete')->name('delete-conversation');
+        Route::post('/{peer}/read', [\App\Http\Controllers\StaffChatController::class, 'read'])
+            ->whereNumber('peer')->middleware('throttle:90,1,staff-chat-read')->name('read');
+        Route::post('/{peer}/typing', [\App\Http\Controllers\StaffChatController::class, 'typing'])
+            ->whereNumber('peer')->middleware('throttle:40,1,staff-chat-typing')->name('typing');
+    });
+
     Route::get('/sidebar-module-badges', \App\Http\Controllers\SidebarModuleBadgeController::class)
         ->middleware('throttle:30,1')
         ->name('sidebar-module-badges.index');
     Route::post('/sidebar-module-badges/review', [\App\Http\Controllers\SidebarModuleBadgeController::class, 'review'])
         ->middleware('throttle:60,1')
         ->name('sidebar-module-badges.review');
+    Route::get('/announcement-photos/{announcement}', [AnnouncementController::class, 'photo'])
+        ->name('announcements.photo');
+
     Route::get('/dashboard/welcome-photo', [DashboardWelcomeImageController::class, 'show'])
         ->name('dashboard-welcome.image');
     Route::get('/dashboard/welcome-photo/status', [DashboardWelcomeImageController::class, 'status'])
@@ -79,7 +102,6 @@ Route::middleware(['auth', 'active.user'])->group(function () {
         return match ($user?->role) {
             'admin' => redirect()->route('admin.dashboard'),
             'official', 'dao' => redirect()->route('official.dashboard'),
-            'tanod' => redirect()->route('tanod.dashboard'),
             'resident' => redirect()->route('resident.dashboard'),
             default => abort(403, 'Invalid user role.'),
         };
@@ -98,7 +120,7 @@ Route::middleware(['auth', 'active.user'])->group(function () {
         '/notifications/pulse',
         NotificationPulseController::class
     )
-        ->middleware('throttle:20,1')
+        ->middleware('throttle:90,1,website-notification-pulse')
         ->name('notifications.pulse');
 
     Route::post(
@@ -156,6 +178,8 @@ Route::middleware(['auth', 'active.user', 'role:admin'])
 
         Route::get('/reports', [ReportController::class, 'index'])
             ->name('reports.index');
+        Route::post('/reports/live/pdf', [ReportController::class, 'exportLivePdf'])
+            ->middleware('throttle:20,1')->name('reports.live.pdf');
         Route::get('/reports/download', [ReportController::class, 'downloadSelection'])
             ->name('reports.download.select');
 
@@ -219,6 +243,8 @@ Route::middleware(['auth', 'active.user', 'role:admin'])
         Route::delete('/incident-categories/{categoryId}/quick-delete', [IncidentController::class, 'quickDeleteCategory'])
             ->name('incident-categories.quick-delete');
 
+        Route::post('/system-branding/sidebar-background', [\App\Http\Controllers\SidebarBackgroundController::class,'update'])->middleware('throttle:6,1')->name('system-branding.sidebar-background.update');
+        Route::delete('/system-branding/sidebar-background', [\App\Http\Controllers\SidebarBackgroundController::class,'reset'])->middleware('throttle:6,1')->name('system-branding.sidebar-background.reset');
         Route::get('/system-branding', [SystemBrandingController::class, 'edit'])
             ->name('system-branding.edit');
 
@@ -295,41 +321,8 @@ Route::middleware(['auth', 'active.user', 'role:admin'])
         Route::get('/activity-logs/{activityLog}', [ActivityLogController::class, 'show'])
             ->name('activity-logs.show');
 
-        Route::get('/tanod-tasks', [TanodTaskController::class, 'index'])
-            ->name('tanod-tasks.index');
-
-        Route::get('/tanod-tasks/create', [TanodTaskController::class, 'create'])
-            ->name('tanod-tasks.create');
-
-        Route::post('/tanod-tasks', [TanodTaskController::class, 'store'])
-            ->name('tanod-tasks.store');
-
-        Route::get('/tanod-tasks/{tanodTask}', [TanodTaskController::class, 'show'])
-            ->name('tanod-tasks.show');
-
-        Route::patch('/tanod-tasks/{tanodTask}/close', [TanodTaskController::class, 'close'])
-            ->name('tanod-tasks.close');
-
-        Route::patch('/tanod-tasks/{tanodTask}/cancel', [TanodTaskController::class, 'cancel'])
-            ->name('tanod-tasks.cancel');
-
-        Route::delete('/tanod-tasks/{tanodTask}', [TanodTaskController::class, 'destroy'])
-            ->name('tanod-tasks.destroy');
-
         Route::get('/map', [BarangayMapController::class, 'index'])
             ->name('map.index');
-
-        Route::get('/tanods', [TanodRosterController::class, 'index'])
-            ->name('tanods.index');
-
-        Route::post('/tanods', [TanodRosterController::class, 'store'])
-            ->name('tanods.store');
-
-        Route::patch('/tanods/{tanod}', [TanodRosterController::class, 'update'])
-            ->name('tanods.update');
-
-        Route::delete('/tanods/{tanod}', [TanodRosterController::class, 'destroy'])
-            ->name('tanods.destroy');
 
         Route::get('/announcements', [AnnouncementController::class, 'index'])
             ->name('announcements.index');
@@ -348,21 +341,6 @@ Route::middleware(['auth', 'active.user', 'role:admin'])
 
         Route::delete('/announcements/{announcement}', [AnnouncementController::class, 'destroy'])
             ->name('announcements.destroy');
-
-        Route::get('/tanod-alerts', [TanodAlertController::class, 'index'])
-            ->name('tanod-alerts.index');
-
-        Route::patch('/tanod-alerts/read-all', [TanodAlertController::class, 'markAllRead'])
-            ->name('tanod-alerts.read-all');
-
-        Route::delete('/tanod-alerts/delete-all', [TanodAlertController::class, 'destroyAll'])
-            ->name('tanod-alerts.destroy-all');
-
-        Route::patch('/tanod-alerts/{notification}/acknowledge', [TanodAlertController::class, 'acknowledge'])
-            ->name('tanod-alerts.acknowledge');
-
-        Route::delete('/tanod-alerts/{notification}', [TanodAlertController::class, 'destroy'])
-            ->name('tanod-alerts.destroy');
 
         Route::get('/incidents', [IncidentController::class, 'index'])
             ->name('incidents.index');
@@ -402,6 +380,26 @@ Route::middleware(['auth', 'active.user', 'role:official,dao'])
     ->group(function () {
         Route::get('/dashboard', [RoleDashboardController::class, 'official'])
             ->name('dashboard');
+
+        Route::get('/reports', [ReportController::class, 'index'])->name('reports.index');
+        Route::post('/reports/live/pdf', [ReportController::class, 'exportLivePdf'])->middleware('throttle:20,1')->name('reports.live.pdf');
+
+        // Website-only operational modules. Legacy mobile API routes are unchanged.
+        Route::controller(\App\Http\Controllers\OfficialAlertController::class)->prefix('alerts')->name('alerts.')->group(function () {
+            Route::get('/', 'index')->name('index');
+            Route::patch('/read-all', 'markAllRead')->name('read-all');
+            Route::delete('/delete-all', 'destroyAll')->name('destroy-all');
+            Route::patch('/{notification}/acknowledge', 'acknowledge')->name('acknowledge');
+            Route::delete('/{notification}', 'destroy')->name('destroy');
+        });
+        Route::controller(\App\Http\Controllers\OfficialOperationsController::class)->group(function () {
+            Route::get('/roster', 'roster')->name('roster.index');
+            Route::patch('/roster/duty', 'duty')->middleware('throttle:20,1')->name('roster.duty');
+            Route::get('/tasks', 'index')->name('tasks.index');
+            Route::post('/tasks', 'store')->middleware('throttle:20,1')->name('tasks.store');
+            Route::patch('/tasks/{task}/respond', 'respond')->whereNumber('task')->name('tasks.respond');
+            Route::patch('/tasks/{task}/status', 'status')->whereNumber('task')->name('tasks.status');
+        });
 
         Route::get('/resident-complaints', [ResidentComplaintController::class, 'index'])
             ->name('resident-complaints.index');
@@ -443,18 +441,6 @@ Route::middleware(['auth', 'active.user', 'role:official,dao'])
         Route::delete('/announcements/{announcement}', [AnnouncementController::class, 'destroy'])
             ->name('announcements.destroy');
 
-        Route::get('/tanods', [TanodRosterController::class, 'index'])
-            ->name('tanods.index');
-
-        Route::post('/tanods', [TanodRosterController::class, 'store'])
-            ->name('tanods.store');
-
-        Route::patch('/tanods/{tanod}', [TanodRosterController::class, 'update'])
-            ->name('tanods.update');
-
-        Route::delete('/tanods/{tanod}', [TanodRosterController::class, 'destroy'])
-            ->name('tanods.destroy');
-
         Route::post('/barangays/quick-store', [IncidentController::class, 'quickStoreBarangay'])
             ->name('barangays.quick-store');
 
@@ -484,59 +470,6 @@ Route::middleware(['auth', 'active.user', 'role:official,dao'])
 
         Route::match(['post', 'patch'], '/incidents/{incident}/escalate', [IncidentController::class, 'escalate'])
             ->name('incidents.escalate');
-
-        Route::post('/incidents/{incident}/messages', [IncidentController::class, 'storeMessage'])
-            ->name('incidents.messages.store');
-    });
-
-/*
-|--------------------------------------------------------------------------
-| Barangay Tanod Routes
-|--------------------------------------------------------------------------
-*/
-
-Route::middleware(['auth', 'active.user', 'role:tanod'])
-    ->prefix('tanod')
-    ->name('tanod.')
-    ->group(function () {
-        Route::get('/dashboard', [RoleDashboardController::class, 'tanod'])
-            ->name('dashboard');
-
-        Route::get('/emergency-hotlines', [EmergencyModeController::class, 'index'])
-            ->name('emergency-mode.index');
-
-        Route::get('/announcements', [AnnouncementController::class, 'index'])
-            ->name('announcements.index');
-
-        Route::get('/tanod-tasks', [TanodTaskController::class, 'tanodIndex'])
-            ->name('tanod-tasks.index');
-
-        Route::patch('/tanod-tasks/responses/{response}', [TanodTaskController::class, 'respond'])
-            ->name('tanod-tasks.respond');
-
-        Route::get('/alerts', [TanodAlertController::class, 'index'])
-            ->name('tanod-alerts.index');
-
-        Route::patch('/alerts/read-all', [TanodAlertController::class, 'markAllRead'])
-            ->name('tanod-alerts.read-all');
-
-        Route::delete('/alerts/delete-all', [TanodAlertController::class, 'destroyAll'])
-            ->name('tanod-alerts.destroy-all');
-
-        Route::patch('/alerts/{notification}/acknowledge', [TanodAlertController::class, 'acknowledge'])
-            ->name('tanod-alerts.acknowledge');
-
-        Route::delete('/alerts/{notification}', [TanodAlertController::class, 'destroy'])
-            ->name('tanod-alerts.destroy');
-
-        Route::get('/incidents', [IncidentController::class, 'index'])
-            ->name('incidents.index');
-
-        Route::get('/incidents/{incident}', [IncidentController::class, 'show'])
-            ->name('incidents.show');
-
-        Route::patch('/incidents/{incident}/status', [IncidentController::class, 'updateStatus'])
-            ->name('incidents.update-status');
 
         Route::post('/incidents/{incident}/messages', [IncidentController::class, 'storeMessage'])
             ->name('incidents.messages.store');

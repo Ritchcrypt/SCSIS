@@ -41,12 +41,12 @@
                 </div>
 
                 <div>
-                    <label for="contact_number" class="mb-2 block text-sm font-bold text-slate-700">Contact Number</label>
+                    <label for="contact_number" class="mb-2 block text-sm font-bold text-slate-700">Contact Number (optional)</label>
                     <input id="contact_number"
                            name="contact_number"
                            type="text"
                            value="{{ old('contact_number') }}"
-                           placeholder="Optional"
+
                            class="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100">
                     @error('contact_number')
                         <p class="mt-2 text-xs font-semibold text-red-600">{{ $message }}</p>
@@ -99,7 +99,7 @@
                        maxlength="255"
                        value="{{ old('feedback_subject') }}"
                        required
-                       placeholder="Short summary of your feedback"
+
                        class="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100">
                 @error('feedback_subject')
                     <p class="mt-2 text-xs font-semibold text-red-600">{{ $message }}</p>
@@ -118,20 +118,18 @@
                         </option>
                     @endfor
                 </select>
-                <p class="mt-2 text-xs text-slate-500">
-                    Optional. Use this when reviewing the system, a service, or how personnel responded.
-                </p>
+
                 @error('service_rating')
                     <p class="mt-2 text-xs font-semibold text-red-600">{{ $message }}</p>
                 @enderror
             </div>
 
             <div>
-                <label for="complaint_address" class="mb-2 block text-sm font-bold text-slate-700">Location / Service Area</label>
+                <label for="complaint_address" class="mb-2 block text-sm font-bold text-slate-700">Location / Service Area (optional)</label>
                 <textarea id="complaint_address"
                           name="complaint_address"
                           rows="3"
-                          placeholder="Optional. Add a location, office, service area, or place if relevant."
+
                           class="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100">{{ old('complaint_address') }}</textarea>
                 @error('complaint_address')
                     <p class="mt-2 text-xs font-semibold text-red-600">{{ $message }}</p>
@@ -144,7 +142,7 @@
                           name="complaint_description"
                           rows="7"
                           required
-                          placeholder="Describe what happened, what worked well or poorly, how staff responded, what action was taken, or what you suggest should improve."
+
                           class="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100">{{ old('complaint_description') }}</textarea>
                 @error('complaint_description')
                     <p class="mt-2 text-xs font-semibold text-red-600">{{ $message }}</p>

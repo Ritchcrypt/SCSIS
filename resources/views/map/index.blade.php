@@ -69,21 +69,6 @@
                 </p>
             </div>
 
-            <div class="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1">
-                <button type="button"
-                        id="pinsModeButton"
-                        onclick="switchMapMode('pins')"
-                        class="rounded-lg bg-blue-950 px-4 py-2 text-sm font-bold text-white">
-                    Pins
-                </button>
-
-                <button type="button"
-                        id="heatModeButton"
-                        onclick="switchMapMode('heat')"
-                        class="rounded-lg px-4 py-2 text-sm font-bold text-slate-600 hover:text-blue-950">
-                    Heatmap
-                </button>
-            </div>
         </div>
 
         {{-- Map Legend --}}
@@ -125,7 +110,6 @@
 <script type="application/json" id="mapCenterJson">@json($mapCenter)</script>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="https://unpkg.com/leaflet.heat/dist/leaflet-heat.js"></script>
 
 <script>
     const mapIncidents = JSON.parse(
@@ -148,7 +132,6 @@
     }).addTo(map);
 
     const pinLayer = L.layerGroup().addTo(map);
-    let heatLayer = null;
 
     function escapeHtml(value) {
         return String(value ?? '')
@@ -207,72 +190,6 @@
             marker.bindPopup(popupTemplate(incident));
             marker.addTo(pinLayer);
         });
-    }
-
-    function renderHeatmap() {
-        const heatPoints = mapIncidents
-            .filter(function (incident) {
-                return incident.severity !== 'unassessed';
-            })
-            .map(function (incident) {
-                return [
-                    incident.latitude,
-                    incident.longitude,
-                    incident.heat_intensity
-                ];
-            });
-
-        heatLayer = L.heatLayer(heatPoints, {
-            radius: 35,
-            blur: 25,
-            maxZoom: 17,
-            minOpacity: 0.35,
-            gradient: {
-                0.25: '#22c55e',
-                0.45: '#eab308',
-                0.70: '#f97316',
-                1.00: '#ef4444'
-            }
-        });
-    }
-
-    function switchMapMode(mode) {
-        const pinsButton = document.getElementById('pinsModeButton');
-        const heatButton = document.getElementById('heatModeButton');
-
-        if (heatLayer && map.hasLayer(heatLayer)) {
-            map.removeLayer(heatLayer);
-        }
-
-        if (map.hasLayer(pinLayer)) {
-            map.removeLayer(pinLayer);
-        }
-
-        pinsButton.className =
-            'rounded-lg px-4 py-2 text-sm font-bold text-slate-600 hover:text-blue-950';
-
-        heatButton.className =
-            'rounded-lg px-4 py-2 text-sm font-bold text-slate-600 hover:text-blue-950';
-
-        if (mode === 'pins') {
-            pinLayer.addTo(map);
-
-            pinsButton.className =
-                'rounded-lg bg-blue-950 px-4 py-2 text-sm font-bold text-white';
-
-            return;
-        }
-
-        if (mode === 'heat') {
-            renderHeatmap();
-
-            if (heatLayer) {
-                heatLayer.addTo(map);
-            }
-
-            heatButton.className =
-                'rounded-lg bg-blue-950 px-4 py-2 text-sm font-bold text-white';
-        }
     }
 
     function fitMapToIncidents() {

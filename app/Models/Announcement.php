@@ -22,6 +22,7 @@ class Announcement extends Model
         'show_in_weather_feed',
         'posted_by',
         'published_at',
+        'photo_path',
     ];
 
     protected function casts(): array

@@ -267,6 +267,8 @@
         // This button opens the operating system's file picker directly.
         uploadButton?.addEventListener('click', () => uploadInput?.click());
         uploadInput?.addEventListener('change', (event) => {
+            // Restored drafts are never automatically submitted.
+            if (event.tnDraftRestored) return;
             // Suppress only this field's global automatic image-preview handler.
             // The global script and all other file inputs remain unchanged.
             event.stopImmediatePropagation();

@@ -5,7 +5,7 @@ namespace Tests\Feature\Security;
 use App\Models\ActivityLog;
 use App\Models\Announcement;
 use App\Models\EmergencyHotline;
-use App\Models\TanodTask;
+use Illuminate\Support\Facades\DB;
 use App\Models\User;
 use App\Models\UserNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -119,42 +119,47 @@ class OperationalActivityLogTest extends TestCase
         );
     }
 
-    public function test_closing_a_tanod_task_is_logged(): void
+    public function test_closing_an_official_task_is_logged(): void
     {
-        /** @var User $admin */
-        $admin = $this->activeUser('admin');
+        /** @var User $official */
+        $official = $this->activeUser('official');
 
-        $task = TanodTask::query()->create([
-            'created_by' => $admin->id,
-            'title' => 'Test patrol task',
+        $task = DB::table('official_work_tasks')->insertGetId([
+            'created_by' => $official->id,
+            'title' => 'Test response task',
             'description' => null,
             'location' => null,
             'task_datetime' => now(),
             'due_at' => null,
             'priority' => 'normal',
             'status' => 'open',
+            'created_at' => now(),
+            'updated_at' => now(),
         ]);
 
         $response = $this
-            ->actingAs($admin)
+            ->actingAs($official)
             ->patch(
                 route(
-                    'admin.tanod-tasks.close',
+                    'official.tasks.status',
                     $task
-                )
+                ),
+                ['status' => 'closed']
             );
 
         $response->assertRedirect();
         $response->assertSessionHasNoErrors();
 
         $this->assertDatabaseHas('activity_logs', [
-            'actor_id' => $admin->id,
-            'event' => 'tanod_task.closed',
-            'category' => 'tanod_task',
+            'actor_id' => $official->id,
+            'event' => 'official_task.status_updated',
+            'category' => 'official_task',
         ]);
 
+        $this->assertDatabaseHas('official_work_tasks', ['id' => $task, 'status' => 'closed']);
+
         $log = ActivityLog::query()
-            ->where('event', 'tanod_task.closed')
+            ->where('event', 'official_task.status_updated')
             ->latest('id')
             ->firstOrFail();
 
@@ -219,13 +224,13 @@ class OperationalActivityLogTest extends TestCase
         );
     }
 
-    public function test_tanod_alert_acknowledgement_is_logged(): void
+    public function test_official_alert_acknowledgement_is_logged(): void
     {
-        /** @var User $tanod */
-        $tanod = $this->activeUser('tanod');
+        /** @var User $official */
+        $official = $this->activeUser('official');
 
         $notification = UserNotification::query()->create([
-            'user_id' => $tanod->id,
+            'user_id' => $official->id,
             'type' => 'dispatch',
             'source_id' => 1001,
             'title' => 'Dispatch alert',
@@ -237,10 +242,10 @@ class OperationalActivityLogTest extends TestCase
         ]);
 
         $response = $this
-            ->actingAs($tanod)
+            ->actingAs($official)
             ->patch(
                 route(
-                    'tanod.tanod-alerts.acknowledge',
+                    'official.alerts.acknowledge',
                     $notification
                 )
             );
@@ -249,13 +254,13 @@ class OperationalActivityLogTest extends TestCase
         $response->assertSessionHasNoErrors();
 
         $this->assertDatabaseHas('activity_logs', [
-            'actor_id' => $tanod->id,
-            'event' => 'tanod_alert.acknowledged',
-            'category' => 'tanod_alert',
+            'actor_id' => $official->id,
+            'event' => 'official_alert.acknowledged',
+            'category' => 'official_alert',
         ]);
 
         $log = ActivityLog::query()
-            ->where('event', 'tanod_alert.acknowledged')
+            ->where('event', 'official_alert.acknowledged')
             ->latest('id')
             ->firstOrFail();
 

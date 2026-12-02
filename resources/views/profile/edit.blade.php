@@ -336,7 +336,7 @@ html[data-theme='dark'] input.tn-password-input:-webkit-autofill {
 
             <div class="rounded-2xl border border-slate-200 bg-slate-50 p-5">
                 <div class="flex flex-col gap-5 sm:flex-row sm:items-center">
-                    <div class="flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-white">
+                    <div class="flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-full bg-transparent">
                         @if ($profilePhotoUrl)
                             <img src="{{ $profilePhotoUrl }}"
                                  alt="{{ $userRecord->name ?? 'User' }} profile photo"
@@ -364,12 +364,7 @@ html[data-theme='dark'] input.tn-password-input:-webkit-autofill {
                                accept="image/jpeg,image/png,image/webp"
                                class="block w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm shadow-sm file:mr-4 file:rounded-lg file:border-0 file:bg-blue-50 file:px-4 file:py-2 file:text-sm file:font-bold file:text-blue-700 hover:file:bg-blue-100 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100">
 
-                        <p class="mt-2 text-xs text-slate-500">
-                            Accepted formats: JPG, PNG, or WEBP. Maximum size: 5 MB.
-                            @if ($profilePhotoUrl)
-                                Uploading a new image will replace the current profile picture.
-                            @endif
-                        </p>
+                        <p class="mt-2 text-xs text-slate-500">JPG, PNG, WEBP · Max 5 MB</p>
 
                         @error('profile_photo')
                             <p class="mt-2 text-sm font-medium text-red-600">{{ $message }}</p>
@@ -424,7 +419,7 @@ html[data-theme='dark'] input.tn-password-input:-webkit-autofill {
                            type="text"
                            name="contact_number"
                            value="{{ old('contact_number', $userRecord->contact_number ?? '') }}"
-                           placeholder="Example: 09123456789"
+
                            class="w-full rounded-xl border border-slate-300 px-4 py-2.5 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100">
 
                     @error('contact_number')
@@ -441,7 +436,7 @@ html[data-theme='dark'] input.tn-password-input:-webkit-autofill {
                            type="text"
                            name="address"
                            value="{{ old('address', $userRecord->address ?? '') }}"
-                           placeholder="Enter complete address"
+
                            class="w-full rounded-xl border border-slate-300 px-4 py-2.5 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100">
 
                     @error('address')
@@ -480,10 +475,7 @@ html[data-theme='dark'] input.tn-password-input:-webkit-autofill {
                     @endforeach
                 </select>
 
-                <p class="mt-2 text-xs text-slate-500">
-                    Used for barangay-targeted announcements,
-                    community notices, and related messages.
-                </p>
+
 
                 @error('barangay_id')
                     <p class="mt-2 text-sm font-medium text-red-600">
@@ -614,7 +606,7 @@ html[data-theme='dark'] input.tn-password-input:-webkit-autofill {
             $selfServiceRole = strtolower((string) ($userRecord->role ?? auth()->user()?->role ?? ''));
         @endphp
 
-        @if (in_array($selfServiceRole, ['official', 'dao', 'tanod', 'resident'], true))
+        @if (in_array($selfServiceRole, ['official', 'dao', 'resident'], true))
             <div class="border-t border-slate-200 px-6 py-5">
                 <div class="flex justify-end gap-3">
                     <button type="button"

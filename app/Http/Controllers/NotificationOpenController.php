@@ -29,7 +29,7 @@ class NotificationOpenController extends Controller
             $notification
         );
 
-        return back()->with(
+        return back()->with('tn_notification_bell_open', true)->with(
             'success',
             'Notification removed from your account only.'
         );
@@ -133,7 +133,19 @@ class NotificationOpenController extends Controller
 
         $notificationBell->markAllUnreadAsRead($user);
 
-        return redirect()->back();
+        return redirect()->back()->with('tn_notification_bell_open', true);
+    }
+
+    public function destroyAll(
+        Request $request,
+        NotificationBellService $notificationBell
+    ): RedirectResponse {
+        $user = $request->user();
+        abort_unless($user && $user->isActive(), 403);
+
+        $notificationBell->deleteAllForWebsiteUser($user);
+
+        return back()->with('tn_notification_bell_open', true);
     }
 
     private function markNotificationGroupAsRead(UserNotification $notification): void
@@ -230,9 +242,6 @@ class NotificationOpenController extends Controller
                 ? 'official.announcements.index'
                 : null,
 
-            'tanod' => Route::has('tanod.announcements.index')
-                ? 'tanod.announcements.index'
-                : null,
 
             'resident' => Route::has('resident.announcements.index')
                 ? 'resident.announcements.index'
@@ -303,9 +312,6 @@ class NotificationOpenController extends Controller
                     ? 'official.incidents.show'
                     : null,
 
-                'tanod' => Route::has('tanod.incidents.show')
-                    ? 'tanod.incidents.show'
-                    : null,
 
                 'resident' => Route::has('resident.incidents.show')
                     ? 'resident.incidents.show'
@@ -328,9 +334,6 @@ class NotificationOpenController extends Controller
                 ? route('official.incidents.index')
                 : $this->dashboardUrl($role),
 
-            'tanod' => Route::has('tanod.incidents.index')
-                ? route('tanod.incidents.index')
-                : $this->dashboardUrl($role),
 
             'resident' => Route::has('resident.incidents.index')
                 ? route('resident.incidents.index')
@@ -343,23 +346,6 @@ class NotificationOpenController extends Controller
     private function tanodTaskUrl(string $role, UserNotification $notification): string
     {
         $sourceId = $this->sourceId($notification);
-
-        if (
-            $role === 'admin'
-            && $sourceId
-            && $this->recordExists('tanod_tasks', $sourceId)
-            && Route::has('admin.tanod-tasks.show')
-        ) {
-            return route('admin.tanod-tasks.show', $sourceId);
-        }
-
-        if ($role === 'admin' && Route::has('admin.tanod-tasks.index')) {
-            return route('admin.tanod-tasks.index');
-        }
-
-        if ($role === 'tanod' && Route::has('tanod.tanod-tasks.index')) {
-            return route('tanod.tanod-tasks.index');
-        }
 
         if (
             in_array(
@@ -400,17 +386,11 @@ class NotificationOpenController extends Controller
     private function tanodAlertUrl(string $role): string
     {
         $routeName = match ($role) {
-            'admin' => Route::has('admin.tanod-alerts.index')
-                ? 'admin.tanod-alerts.index'
+
+            'official', 'dao' => Route::has('official.alerts.index')
+                ? 'official.alerts.index'
                 : null,
 
-            'official', 'dao' => Route::has('official.tanod-alerts.index')
-                ? 'official.tanod-alerts.index'
-                : null,
-
-            'tanod' => Route::has('tanod.tanod-alerts.index')
-                ? 'tanod.tanod-alerts.index'
-                : null,
 
             default => null,
         };
@@ -429,9 +409,6 @@ class NotificationOpenController extends Controller
                 ? 'official.dashboard'
                 : null,
 
-            'tanod' => Route::has('tanod.dashboard')
-                ? 'tanod.dashboard'
-                : null,
 
             'resident' => Route::has('resident.dashboard')
                 ? 'resident.dashboard'

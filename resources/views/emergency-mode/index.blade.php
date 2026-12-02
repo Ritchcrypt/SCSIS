@@ -82,19 +82,6 @@
         </div>
         </div>
 
-        <div class="tn-hotline-guidance mt-5 rounded-2xl border px-5 py-4">
-            <div class="flex items-start gap-3">
-                <div class="mt-0.5 text-lg">
-                    ⚠️
-                </div>
-
-                <p class="text-sm font-semibold leading-6">
-                    Use these hotline numbers only for emergencies that require immediate response beyond what the barangay can handle alone.
-                    Please also inform the barangay through this system so the incident can be monitored and documented.
-                </p>
-            </div>
-        </div>
-
         @if (session('success'))
             <div class="mt-5 rounded-xl border border-green-200 bg-green-50 px-5 py-4 text-sm font-semibold text-green-700">
                 {{ session('success') }}
@@ -131,7 +118,7 @@
                                type="text"
                                required
                                value="{{ old('agency_name') }}"
-                               placeholder="Example: Rural Health Unit"
+
                                class="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100">
                     </div>
 
@@ -145,7 +132,7 @@
                                type="text"
                                required
                                value="{{ old('hotline_number') }}"
-                               placeholder="Example: 166"
+
                                class="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100">
                     </div>
 
@@ -235,7 +222,7 @@
                     </h2>
 
                     <p class="mt-1 text-sm text-slate-500">
-                        Emergency hotlines added by admin or official will appear here.
+                        Emergency hotlines added by DERU or Official will appear here.
                     </p>
                 </div>
             @endforelse

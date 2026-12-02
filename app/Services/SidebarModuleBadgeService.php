@@ -7,7 +7,6 @@ use App\Models\Announcement;
 use App\Models\EmergencyHotline;
 use App\Models\Incident;
 use App\Models\MobileEmergencyAlert;
-use App\Models\ReportSnapshot;
 use App\Models\ResidentComplaint;
 use App\Models\TanodProfile;
 use App\Models\TanodTask;
@@ -38,7 +37,7 @@ class SidebarModuleBadgeService
 
     /** @var list<string> */
     private const MODULES = [
-        'dashboard', 'incidents', 'distress', 'tanod-alerts', 'tanods',
+        'dashboard', 'incidents', 'distress', 'alerts', 'roster', 'tasks', 'tanod-alerts', 'tanods',
         'tanod-tasks', 'announcements', 'emergency-mode',
         'resident-complaints', 'map', 'reports', 'users', 'activity-logs',
     ];
@@ -55,23 +54,16 @@ class SidebarModuleBadgeService
         $routes = match (strtolower(trim((string) $user->role))) {
             'admin' => [
                 'admin.dashboard', 'admin.incidents.index',
-                'admin.tanod-alerts.index', 'admin.tanods.index',
-                'admin.tanod-tasks.index', 'admin.announcements.index',
+                'admin.announcements.index',
                 'admin.emergency-mode.index', 'admin.resident-complaints.index',
                 'admin.map.index', 'admin.reports.index', 'admin.users.index',
                 'admin.activity-logs.index',
             ],
             'official', 'dao' => [
                 'official.dashboard', 'official.incidents.index',
-                'official.tanods.index', 'official.announcements.index',
+                'official.alerts.index', 'official.roster.index', 'official.tasks.index', 'official.announcements.index',
                 'official.emergency-mode.index',
-                'official.resident-complaints.index', 'official.map.index',
-            ],
-            'tanod' => [
-                'tanod.dashboard', 'tanod.tanod-alerts.index',
-                'tanod.tanod-tasks.index', 'tanod.tanods.index',
-                'tanod.incidents.index', 'tanod.announcements.index',
-                'tanod.emergency-mode.index',
+                'official.resident-complaints.index', 'official.map.index', 'official.reports.index',
             ],
             'resident' => [
                 'resident.dashboard', 'resident.incidents.index',
@@ -254,7 +246,11 @@ class SidebarModuleBadgeService
                             $query->where('user_id', $user->id))
                         ->where('updated_at', '>', $since)->count()
                     : 0,
-                'tanod-alerts' => $this->tanodAlertCount($user, $since),
+                'alerts', 'tanod-alerts' => $this->tanodAlertCount($user, $since),
+                'roster' => Schema::hasTable('official_work_duty')
+                    ? DB::table('official_work_duty')->whereIn('user_id', OfficialWorkService::activeOfficials()->select('id'))->where('updated_at', '>', $since)->count() : 0,
+                'tasks' => Schema::hasTable('official_work_tasks')
+                    ? DB::table('official_work_tasks')->where('updated_at', '>', $since)->count() : 0,
                 'tanods' => Schema::hasTable('tanod_profiles')
                     ? TanodProfile::query()->where('updated_at', '>', $since)->count()
                     : 0,
@@ -271,9 +267,7 @@ class SidebarModuleBadgeService
                     $query->whereNotNull('latitude')->whereNotNull('longitude')
                         ->orWhereNotNull('location_id');
                 })->where('updated_at', '>', $since)->count(),
-                'reports' => $user->isAdmin() && Schema::hasTable('report_snapshots')
-                    ? ReportSnapshot::query()->where('generated_at', '>', $since)->count()
-                    : 0,
+                'reports' => 0, // Live reports do not create or read archived snapshots.
                 'users' => $user->isAdmin()
                     ? User::query()->whereKeyNot($user->id)
                         ->where('updated_at', '>', $since)->count()

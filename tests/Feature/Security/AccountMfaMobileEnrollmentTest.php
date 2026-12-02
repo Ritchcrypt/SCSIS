@@ -87,12 +87,14 @@ class AccountMfaMobileEnrollmentTest extends TestCase
 
     public function test_every_role_has_mfa_entry_point_in_their_website_profile(): void
     {
-        foreach (['admin', 'official', 'tanod', 'resident'] as $role) {
+        foreach (['admin', 'official', 'resident'] as $role) {
             $user = User::factory()->create(['role' => $role, 'is_active' => true]);
             $this->actingAs($user)->get('/profile')->assertOk()
                 ->assertSee('Account Security')
                 ->assertSee('Enable Two-Factor Authentication');
         }
+        $retired = User::factory()->create(['role' => 'tanod', 'is_active' => true]);
+        $this->actingAs($retired)->get('/profile')->assertForbidden();
     }
 
     public function test_another_mobile_device_cannot_complete_the_first_devices_enrollment(): void

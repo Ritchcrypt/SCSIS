@@ -17,11 +17,13 @@ class AccountMfaAllRolesTest extends TestCase
 
     public function test_all_active_roles_can_open_the_same_account_enrollment_page(): void
     {
-        foreach (self::ROLES as $role) {
+        foreach (['admin', 'official', 'resident'] as $role) {
             $user = User::factory()->create(['role' => $role, 'is_active' => true]);
             $this->actingAs($user)->get('/security/account-mfa')
                 ->assertOk()->assertSee('Account security');
         }
+        $retired = User::factory()->create(['role' => 'tanod', 'is_active' => true]);
+        $this->actingAs($retired)->get('/security/account-mfa')->assertForbidden();
     }
 
     public function test_signed_out_users_cannot_enter_mfa_enrollment(): void
@@ -62,7 +64,7 @@ class AccountMfaAllRolesTest extends TestCase
     public function test_non_admin_enrolled_roles_still_require_web_mfa(): void
     {
         $totp = app(AdminTotpService::class);
-        foreach (['official', 'tanod', 'resident'] as $role) {
+        foreach (['official', 'resident'] as $role) {
             $user = User::factory()->create(['role' => $role, 'is_active' => true]);
             $user->forceFill([
                 'mfa_secret' => Crypt::encryptString($totp->newSecret()),
@@ -75,6 +77,11 @@ class AccountMfaAllRolesTest extends TestCase
                 ->assertSet('awaitingMfa', true);
             $this->assertGuest();
         }
+        $retired = User::factory()->create(['role' => 'tanod', 'is_active' => true]);
+        $retired->forceFill(['mfa_secret' => Crypt::encryptString($totp->newSecret()), 'mfa_enabled_at' => now()])->save();
+        LivewireVolt::test('auth.login')->set('email', $retired->email)->set('password', 'password')
+            ->call('login')->assertHasErrors(['email'])->assertSet('awaitingMfa', false);
+        $this->assertGuest();
     }
 
     public function test_each_unenrolled_role_preserves_ordinary_mobile_login(): void

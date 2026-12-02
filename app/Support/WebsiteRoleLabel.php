@@ -7,8 +7,10 @@ final class WebsiteRoleLabel
 {
     public static function format(?string $role): string
     {
-        return strtolower(trim((string) $role)) === 'admin'
-            ? 'DERU'
-            : ucfirst((string) $role);
+        return match (strtolower(trim((string) $role))) {
+            'admin' => 'DERU',
+            'tanod' => 'Retired account',
+            default => ucfirst((string) $role),
+        };
     }
 }

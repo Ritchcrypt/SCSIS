@@ -261,10 +261,11 @@ $statuses = Status::active()
             ->ordered()
             ->get();
 
-        $tanods = Gate::allows('assign', $incident)
+        $tanods = ($request->user()->isAdmin() || $request->user()->isOfficial())
             ? Employee::query()
                 ->with('user')
-                ->tanods()
+                ->officials()
+                ->whereHas('user', fn ($q) => $q->whereIn('role', ['official', 'dao'])->where('is_active', true))
                 ->active()
                 ->orderBy('id')
                 ->get()
@@ -368,7 +369,7 @@ $initialStatus = Status::query()
                 ->withInput()
                 ->with(
                     'error',
-                    'Incident status configuration is unavailable. Please contact an administrator.'
+                    'Incident status configuration is unavailable. Please contact DERU.'
                 );
         }
 
@@ -527,10 +528,7 @@ try {
 
         $this->notifyIncidentCreated($incident);
 
-        $this->createTanodTaskFromIncident(
-            $incident,
-            $request
-        );
+        app(\App\Services\OfficialWorkService::class)->fromIncident($incident, $request->user());
     });
 } catch (Throwable $exception) {
     $this->secureUploads->deleteMany(
@@ -594,74 +592,6 @@ $this->recordOperationalActivity(
             ->with('success', 'Incident report submitted successfully.');
     }
 
-    private function createTanodTaskFromIncident(Incident $incident, Request $request): void
-    {
-        if (
-            ! Schema::hasTable('tanod_tasks')
-            || ! Schema::hasTable('tanod_task_responses')
-            || ! Schema::hasColumn('tanod_tasks', 'incident_id')
-        ) {
-            return;
-        }
-
-        $incident->loadMissing([
-            'category',
-            'barangay',
-        ]);
-
-        $task = \App\Models\TanodTask::create([
-            'incident_id' => $incident->id,
-            'barangay_id' =>
-                $incident->barangay_id,
-            'fallback_used' => false,
-            'created_by' =>
-                $request->user()->id,
-            'title' =>
-                $incident->incident_title
-                ?? $incident->title
-                ?? 'Incident Response Task',
-            'description' =>
-                $incident->incident_description
-                ?? $incident->description
-                ?? null,
-            'location' =>
-                $incident->location_address
-                ?? $incident->location
-                ?? null,
-            'task_datetime' => now(),
-            'due_at' => null,
-            'priority' => (bool) (
-                $incident->severity_needs_assessment
-                ?? false
-            )
-                ? 'normal'
-                : match ($incident->priority ?? 'normal') {
-                'critical' => 'urgent',
-                'high' => 'high',
-                'moderate' => 'normal',
-                'low' => 'low',
-                default => 'normal',
-            },
-            'status' => 'open',
-        ]);
-
-        $assignment = app(
-            \App\Services\TanodTaskAssignmentService::class
-        )->assignInitialResponses($task);
-
-        foreach (
-            $assignment['tanods']
-            as $tanod
-        ) {
-            if ($tanod->user_id) {
-                $this->notifyTanodAboutIncidentTask(
-                    $task,
-                    $incident,
-                    (int) $tanod->user_id
-                );
-            }
-        }
-    }
     public function updateStatus(
         Request $request,
         Incident $incident
@@ -693,7 +623,10 @@ $this->recordOperationalActivity(
             ],
         ];
 
-        if ($user->isAdmin()) {
+        if ($request->input('assigned_to') === 'keep') {
+            $request->request->remove('assigned_to');
+        }
+        if ($user->isAdmin() || $user->isOfficial()) {
             $rules['assigned_to'] = [
                 'nullable',
                 'integer',
@@ -737,7 +670,7 @@ $validated = $request->validate($rules);
         $requestedAssignedTo = null;
         $assignmentWasSubmitted = false;
 
-        if ($user->isAdmin() && array_key_exists('assigned_to', $validated)) {
+        if (($user->isAdmin() || $user->isOfficial()) && array_key_exists('assigned_to', $validated)) {
             $assignmentWasSubmitted = true;
 
             $requestedAssignedTo = $validated['assigned_to'] !== null
@@ -746,14 +679,15 @@ $validated = $request->validate($rules);
 
             if ($requestedAssignedTo !== null) {
                 $assignedTanodExists = Employee::query()
-                    ->tanods()
+                    ->officials()
+                ->whereHas('user', fn ($q) => $q->whereIn('role', ['official', 'dao'])->where('is_active', true))
                     ->active()
                     ->whereKey($requestedAssignedTo)
                     ->exists();
 
                 if (! $assignedTanodExists) {
                     throw ValidationException::withMessages([
-                        'assigned_to' => 'The selected responder must be an active barangay tanod.',
+                        'assigned_to' => 'The selected responder must be an active barangay official.',
                     ]);
                 }
             }
@@ -887,7 +821,7 @@ $validated = $request->validate($rules);
                 $this->createTanodAlert(
                     incident: $freshIncident,
                     type: 'dispatch',
-                    title: 'Tanod Dispatch Alert',
+                    title: 'Official Dispatch Alert',
                     message: 'You have been assigned to respond to incident: '
                         . $freshIncident->display_title
                         . '.'
@@ -1521,7 +1455,7 @@ $validated = $request->validate($rules);
 
         $assignedTanodUser = $incident->assignedTanod?->user;
 
-        if (! $assignedTanodUser) {
+        if (! $assignedTanodUser || ! $assignedTanodUser->isOfficial() || ! $assignedTanodUser->isActive()) {
             return;
         }
 
@@ -1906,45 +1840,6 @@ $validated = $request->validate($rules);
                 $notificationData
             );
         }
-    }
-
-    private function notifyTanodAboutIncidentTask(\App\Models\TanodTask $task, Incident $incident, int $tanodUserId): void
-    {
-        if (! Schema::hasTable('notifications')) {
-            return;
-        }
-
-        $incidentTitle = $incident->incident_title
-            ?? $incident->title
-            ?? $incident->display_title
-            ?? 'Untitled Incident';
-
-        $notificationData = [
-            'user_id' => $tanodUserId,
-            'type' => 'tanod_task',
-            'source_id' => $task->id,
-            'title' => 'New incident response task',
-            'message' => 'A new incident response task is waiting for your response: ' . $incidentTitle . '.',
-            'is_read' => false,
-            'read_at' => null,
-        ];
-
-        if (Schema::hasColumn('notifications', 'acknowledged_by')) {
-            $notificationData['acknowledged_by'] = null;
-        }
-
-        if (Schema::hasColumn('notifications', 'acknowledged_at')) {
-            $notificationData['acknowledged_at'] = null;
-        }
-
-        UserNotification::updateOrCreate(
-            [
-                'user_id' => $tanodUserId,
-                'type' => 'tanod_task',
-                'source_id' => $task->id,
-            ],
-            $notificationData
-        );
     }
 
     private function attachIncidentOwner(Incident $incident, Request $request): void
