@@ -16,10 +16,10 @@ class WeatherDisasterFeedService
     ) {
     }
 
-    public function feed(): array
+    public function feed(bool $website = false): array
     {
         return [
-            'weather' => $this->weatherService->current(),
+            'weather' => $this->weatherService->current($website),
             'advisories' => $this->announcementAdvisories(),
             'announcements_url' => $this->announcementsUrl(),
         ];
@@ -75,6 +75,30 @@ class WeatherDisasterFeedService
                 $audienceQuery
                     ->whereNull('audience')
                     ->orWhereIn(DB::raw('LOWER(audience)'), $audiences);
+            });
+        }
+
+        // Match the resident announcement listing's barangay visibility rule.
+        // Staff management and legacy unscoped notices retain their existing behavior.
+        $viewer = Auth::user();
+        if ($viewer && $viewer->isResident() && Schema::hasTable('announcement_barangay')) {
+            $barangayId = Schema::hasColumn('users', 'barangay_id')
+                ? (int) $viewer->barangay_id : 0;
+
+            $query->where(function ($visibility) use ($barangayId): void {
+                $visibility->whereNotExists(function ($targets): void {
+                    $targets->selectRaw('1')
+                        ->from('announcement_barangay')
+                        ->whereColumn('announcement_barangay.announcement_id', 'announcements.id');
+                });
+                if ($barangayId > 0) {
+                    $visibility->orWhereExists(function ($targets) use ($barangayId): void {
+                        $targets->selectRaw('1')
+                            ->from('announcement_barangay')
+                            ->whereColumn('announcement_barangay.announcement_id', 'announcements.id')
+                            ->where('announcement_barangay.barangay_id', $barangayId);
+                    });
+                }
             });
         }
 

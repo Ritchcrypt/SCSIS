@@ -146,6 +146,8 @@ class IncidentController extends Controller
                                 $searchPattern
                             );
 
+                            \App\Support\WebsiteIncidentSearch::addColumns($searchQuery, $searchPattern);
+
                             $searchQuery->orWhereHas(
                                 'barangay',
                                 function ($barangayQuery) use ($searchPattern): void {
@@ -197,10 +199,15 @@ class IncidentController extends Controller
             ->when(
                 $request->filled('severity') && $request->string('severity')->toString() !== 'all',
                 function ($query) use ($request) {
-                    $query->where(
-                        'priority',
-                        $request->string('severity')->toString()
-                    );
+                    $severity = $request->string('severity')->toString();
+                    if ($severity === 'pending_assessment' && Schema::hasColumn('incidents', 'severity_needs_assessment')) {
+                        $query->where('severity_needs_assessment', true);
+                    } else {
+                        $query->where('priority', $severity);
+                        if (Schema::hasColumn('incidents', 'severity_needs_assessment')) {
+                            $query->where(function ($q) { $q->where('severity_needs_assessment', false)->orWhereNull('severity_needs_assessment'); });
+                        }
+                    }
                 }
             );
 
@@ -271,7 +278,11 @@ $statuses = Status::active()
                 ->get()
             : collect();
 
+        $responderDuty = app(\App\Services\OfficialRosterService::class)->dutyMap($tanods->pluck('user_id')->all());
+        $tanods = $tanods->sortByDesc(fn ($employee) => (bool) $responderDuty->get($employee->user_id, false))->values();
+
         return view('incidents.show', [
+            'responderDuty' => $responderDuty,
             'incident' => $incident,
             'statuses' => $statuses,
             'tanods' => $tanods,
@@ -306,7 +317,7 @@ $statuses = Status::active()
 
         $user = $request->user();
 
-        $canAssessSeverity = $user->isAdmin() || $user->isOfficial();
+        $canAssessSeverity = $user->isAdmin();
 
         $validated = $request->validate([
             'incident_description' => ['required', 'string', 'max:3000'],
@@ -327,26 +338,35 @@ $statuses = Status::active()
             'priority' => $canAssessSeverity
                 ? ['nullable', Rule::in(array_keys($this->severityOptions()))]
                 : ['prohibited'],
-            'location_address' => ['required', 'string', 'max:500'],
+            'location_address' => ['nullable', 'string', 'max:500'],
             'latitude' => ['required', 'numeric', 'between:-90,90'],
             'longitude' => ['required', 'numeric', 'between:-180,180'],
             'evidence' => ['nullable', 'array', 'max:5'],
             'evidence.*' => [
                 'nullable',
                 'file',
-                new SecureUploadedFile(
-                    'incident_evidence'
-                ),
+                new SecureUploadedFile('incident_evidence', website: true),
             ],
         ], [
             'category_id.required' => 'Please select an incident category.',
             'barangay_id.required' => 'Please select a barangay.',
             'priority.required' => 'Please select a severity level.',
-            'location_address.required' => 'Please provide the incident location or landmark.',
             'evidence.*.mimes' => 'Evidence files must be JPG, JPEG, PNG, WEBP, or PDF.',
-            'evidence.*.max' => 'Each evidence file must not exceed 10MB.',
+            'evidence.*.max' => 'Each evidence file must not exceed 20 MB.',
         ]);
 
+
+        if (blank($validated['location_address'] ?? null)) {
+            $barangay = DB::table('barangays')->where('id', $validated['barangay_id'])->first();
+            if (! $barangay) {
+                throw ValidationException::withMessages(['barangay_id' => 'Please select a valid barangay.']);
+            }
+            $barangayName = $barangay->barangay_name ?? $barangay->name ?? 'Barangay';
+            $validated['location_address'] = sprintf(
+                '%s, Dao, Capiz',
+                mb_substr($barangayName, 0, 100)
+            );
+        }
 
         $validated['_severity_assessed'] =
             $canAssessSeverity
@@ -528,7 +548,6 @@ try {
 
         $this->notifyIncidentCreated($incident);
 
-        app(\App\Services\OfficialWorkService::class)->fromIncident($incident, $request->user());
     });
 } catch (Throwable $exception) {
     $this->secureUploads->deleteMany(
@@ -598,9 +617,13 @@ $this->recordOperationalActivity(
     ): RedirectResponse {
         Gate::authorize('update', $incident);
 
+        $keepCurrentStatus = $request->input('status_id') === 'keep';
+        if ($keepCurrentStatus) {
+            $request->merge(['status_id' => $incident->status_id]);
+        }
         $user = $request->user();
 
-        $canAssessSeverity = $user->isAdmin() || $user->isOfficial();
+        $canAssessSeverity = $user->isAdmin();
 
         $rules = [
             'status_id' => [
@@ -659,6 +682,10 @@ $validated = $request->validate($rules);
                 (int) $validated['status_id']
             );
 
+        if (! $keepCurrentStatus && strcasecmp(trim((string) $status->status_name), 'Escalated') === 0) {
+            throw ValidationException::withMessages(['status_id' => 'Use Escalate Incident to escalate this report.']);
+        }
+
         $previousStatusId = $incident->status_id !== null
             ? (int) $incident->status_id
             : null;
@@ -693,20 +720,24 @@ $validated = $request->validate($rules);
             }
         }
 
-        DB::transaction(function () use (
+        $changed = DB::transaction(function () use (
             $request,
             $incident,
             $status,
             $validated,
             $assignmentWasSubmitted,
-            $requestedAssignedTo
-        ): void {
+            $requestedAssignedTo,
+            $keepCurrentStatus
+        ): bool {
             $lockedIncident = Incident::query()
                 ->whereKey($incident->id)
                 ->lockForUpdate()
                 ->firstOrFail();
 
             Gate::authorize('update', $lockedIncident);
+            if ($keepCurrentStatus && (int) $lockedIncident->status_id !== (int) $status->id) {
+                throw ValidationException::withMessages(['tn_incident_revision' => 'The incident status changed. Review the latest saved status before submitting.']);
+            }
 
             $oldAssignedTo = $lockedIncident->assigned_to !== null
                 ? (int) $lockedIncident->assigned_to
@@ -716,6 +747,20 @@ $validated = $request->validate($rules);
                 ? $requestedAssignedTo
                 : $oldAssignedTo;
 
+            $severityChanged = ($validated['_severity_submitted'] ?? false)
+                && ((bool) $lockedIncident->severity_needs_assessment
+                    || (string) $lockedIncident->priority !== (string) $validated['priority']
+                    || (Schema::hasColumn('incidents', 'map_severity')
+                        && (string) $lockedIncident->map_severity !== (string) $validated['priority']));
+            $stateChanged = (int) $lockedIncident->status_id !== (int) $status->id
+                || $oldAssignedTo !== $newAssignedTo || $severityChanged;
+            $remark = trim((string) ($validated['remarks'] ?? ''));
+            $latest = $lockedIncident->statusHistory()->orderByDesc('id')->first();
+            if (! $stateChanged && ($remark === '' || \App\Support\WebsiteIncidentActionState::sameRemark($remark, $latest?->remarks))) {
+                return false;
+            }
+            \App\Support\WebsiteIncidentActionState::assertCurrent($request, $lockedIncident);
+
             $incidentUpdateData = [
                 'status_id' => $status->id,
             ];
@@ -724,10 +769,7 @@ $validated = $request->validate($rules);
                 $incidentUpdateData['status'] = $status->status_name;
             }
 
-            if (
-                $validated['_severity_submitted']
-                ?? false
-            ) {
+            if ($severityChanged) {
                 if (
                     Schema::hasColumn(
                         'incidents',
@@ -788,7 +830,9 @@ $validated = $request->validate($rules);
                 'incident_id' => $lockedIncident->id,
                 'status_id' => $status->id,
                 'updated_by' => $request->user()->id,
-                'remarks' => $validated['remarks'] ?? null,
+                'remarks' => $stateChanged
+                    ? \App\Support\WebsiteIncidentActionState::historyRemarks($lockedIncident, $remark)
+                    : ($validated['remarks'] ?? null),
                 'status_changed_at' => now(),
             ]);
 
@@ -827,8 +871,12 @@ $validated = $request->validate($rules);
                         . '.'
                 );
             }
+            return true;
         });
 
+        if (! $changed) {
+            return back()->with('success', 'No changes needed. The saved incident update remains in place.');
+        }
         $incident->refresh();
 
         $this->recordOperationalActivity(
@@ -860,29 +908,44 @@ $validated = $request->validate($rules);
     {
         Gate::authorize('escalate', $incident);
 
+        if (!$request->has('agencies')) {
+            $legacy = $request->validate(['agency'=>['required','string',Rule::in(array_keys($this->agencyOptions()))]]);
+            $request->merge(['agencies'=>[$legacy['agency']]]);
+        }
         $validated = $request->validate([
-            'agency' => [
-                'required',
-                'string',
-                Rule::in(
-                    array_keys(
-                        $this->agencyOptions()
-                    )
-                ),
-            ],
+            'agencies' => ['required','array','min:1','max:10'],
+            'agencies.*' => ['required','string','distinct', Rule::in(array_keys($this->agencyOptions()))],
             'reason' => ['nullable', 'string', 'max:3000'],
         ]);
+        // Keep the established notification and audit description, while storing one row per agency.
+        $originalAgencyOrder = implode(', ', $validated['agencies']);
+        sort($validated['agencies'], SORT_STRING);
+        $validated['agency'] = implode(', ', $validated['agencies']);
 
-        DB::transaction(function () use ($request, $incident, $validated) {
-            IncidentEscalation::create([
-                'incident_id' => $incident->id,
-                'escalated_by' => $request->user()->id,
-                'agency' => $validated['agency'],
-                'reason' => $validated['reason'] ?? null,
-                'escalated_at' => now(),
-            ]);
-
+        $changed = DB::transaction(function () use ($request, $incident, $validated, $originalAgencyOrder): bool {
+            $incident = Incident::query()->whereKey($incident->id)->lockForUpdate()->firstOrFail();
+            Gate::authorize('escalate', $incident);
             $escalatedStatus = Status::where('status_name', 'Escalated')->first();
+            $reason = trim((string) ($validated['reason'] ?? ''));
+            $expectedRemarks = array_map(fn ($names) => trim('Escalated to '.$names.'. '.$reason), [$validated['agency'], $originalAgencyOrder]);
+            if ($escalatedStatus && (int) $incident->status_id === (int) $escalatedStatus->id) {
+                $lastOtherStatus = (int) $incident->statusHistory()->where('status_id', '!=', $escalatedStatus->id)->max('id');
+                $latestEscalation = $incident->statusHistory()->where('id', '>', $lastOtherStatus)
+                    ->where('status_id', $escalatedStatus->id)->where('remarks', 'like', 'Escalated to %')->orderByDesc('id')->first();
+                if ($latestEscalation && in_array(trim((string) $latestEscalation->remarks), $expectedRemarks, true)) {
+                    return false;
+                }
+            }
+            \App\Support\WebsiteIncidentActionState::assertCurrent($request, $incident);
+            foreach ($validated['agencies'] as $agency) {
+                IncidentEscalation::create([
+                    'incident_id' => $incident->id,
+                    'escalated_by' => $request->user()->id,
+                    'agency' => $agency,
+                    'reason' => $validated['reason'] ?? null,
+                    'escalated_at' => now(),
+                ]);
+            }
 
             if ($escalatedStatus) {
                 $incidentUpdates = ['status_id' => $escalatedStatus->id];
@@ -922,8 +985,12 @@ $validated = $request->validate($rules);
                 title: 'Incident Escalated',
                 message: 'Incident has been escalated to ' . $validated['agency'] . '.'
             );
+            return true;
         });
 
+        if (! $changed) {
+            return back()->with('success', 'This escalation is already recorded. No duplicate notification was sent.');
+        }
         $this->recordOperationalActivity(
             event: 'incident.escalated',
             category: 'incident',
@@ -2041,15 +2108,45 @@ $validated = $request->validate($rules);
 
     private function agencyOptions(): array
     {
-        return [
-            'PNP' => 'PNP',
-            'BFP' => 'BFP',
-            'MDRRMO' => 'MDRRMO',
-            'DSWD' => 'DSWD',
-            'DOH' => 'DOH',
-            'Red Cross' => 'Red Cross',
-            'Municipal Government' => 'Municipal Government',
-        ];
+        return \App\Support\WebsiteEscalationAgencies::options();
+    }
+
+    public function updateEscalationAgencies(Request $request, Incident $incident): RedirectResponse
+    {
+        Gate::authorize('escalate', $incident);
+        abort_unless(\App\Support\WebsiteEscalationAgencies::ready(), 409, 'Agency directory migration is required.');
+        $data = $request->validate([
+            'agency_action' => ['required', Rule::in(['add','remove'])],
+            'agency_name' => ['required','string','max:80','regex:/^[\pL\pN][\pL\pN .,&()\/-]*$/u'],
+            'reason_title' => ['nullable','string','max:100','required_with:reason_description','prohibited_if:agency_action,remove'],
+            'reason_description' => ['nullable','string','max:2000','required_with:reason_title','prohibited_if:agency_action,remove'],
+        ]);
+        $name = trim($data['agency_name']);
+        $preset = [];
+        if (! empty($data['reason_title']) && ! empty($data['reason_description'])) {
+            if (! \App\Support\WebsiteEscalationAgencies::presetsReady()) {
+                throw ValidationException::withMessages(['reason_title'=>'Agency preset migration is required.']);
+            }
+            $preset = ['reason_title'=>trim($data['reason_title']), 'reason_description'=>trim($data['reason_description'])];
+        }
+        DB::transaction(function () use ($data, $name, $preset): void {
+            $rows = DB::table('website_escalation_agencies')->orderBy('id')->lockForUpdate()->get();
+            $row = $rows->first(fn ($entry) => mb_strtolower($entry->name) === mb_strtolower($name));
+            if ($data['agency_action'] === 'add') {
+                if ($row) {
+                    DB::table('website_escalation_agencies')->where('id', $row->id)->update(['is_active'=>true,'updated_at'=>now()] + $preset);
+                } else {
+                    DB::table('website_escalation_agencies')->insert(['name'=>$name,'is_active'=>true,'created_at'=>now(),'updated_at'=>now()] + $preset);
+                }
+            } else {
+                if (!$row || !$row->is_active || $rows->where('is_active', true)->count() <= 1) {
+                    throw ValidationException::withMessages(['agency_name'=>'Select an active agency. At least one agency must remain.']);
+                }
+                DB::table('website_escalation_agencies')->where('id', $row->id)->update(['is_active'=>false,'updated_at'=>now()]);
+            }
+        });
+        $this->recordOperationalActivity(event: 'incident.agency_directory_updated', category: 'incident', description: 'Website escalation agency directory updated.', metadata: ['agency'=>$name,'action'=>$data['agency_action']], request: $request);
+        return back()->with('success', 'Agency directory updated. Existing escalation records are unchanged.');
     }
 
 }

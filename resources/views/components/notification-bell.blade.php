@@ -92,7 +92,7 @@
             @forelse ($latestNotifications as $notification)
                 @php
                     $notificationId = $notification['id'] ?? null;
-                    $typeLabel = str_replace(['Tanod Task', 'Tanod Alert'], ['Legacy Response Task', 'Operational Alert'], $notification['type_label'] ?? 'Notification');
+                    $typeLabel = str_replace(['Tanod Task', 'Tanod Alert'], ['Legacy Assignment', 'Operational Alert'], $notification['type_label'] ?? 'Notification');
                     $notificationMessage = $notification['message'] ?? 'No notification message provided.';
                     $notificationAge = $notification['age'] ?? 'No date';
                     $fallbackUrl = $notification['fallback_url'] ?? $notificationFallbackUrl;

@@ -1,221 +1,195 @@
 (() => {
     if (window.__tabangNowNotificationSoundInstalled) return;
-    const pulseUrl = document.querySelector('meta[name="notification-pulse-url"]')?.content;
-    const userId = document.querySelector('meta[name="notification-user-id"]')?.content;
+    const meta = name => document.querySelector(`meta[name="${name}"]`)?.content;
+    const pulseUrl = meta('notification-pulse-url');
+    const userId = meta('notification-user-id');
+    const scope = meta('notification-audio-scope');
     if (!pulseUrl || !userId || Number(userId) <= 0) return;
     window.__tabangNowNotificationSoundInstalled = true;
 
-    // These are the original Android notification assets, copied unchanged by
-    // the local installer. The server supplies the same FCM alert tier.
-    const assets = {
-        critical: 'tabangnow_notification_v4.mp3',
-        moderate: 'tabangnow_moderate_v1.mp3',
-        low: 'tabangnow_low_v1.mp3',
-    };
+    const assets = {critical:'tabangnow_notification_v4.mp3', moderate:'tabangnow_moderate_v1.mp3', low:'tabangnow_low_v1.mp3'};
+    const rank = {critical:3,moderate:2,low:1};
     const prefix = `tabangnow.notification.${userId}.`;
-    const cursorKeys = { ordinary: `tabangnow.notification.cursor.${userId}`, emergency: `tabangnow.notification.emergency-cursor.${userId}` };
-    const playedKey = prefix + 'audio-delivery-v3';
-    const scope = document.querySelector('meta[name="notification-audio-scope"]')?.content || '';
-    const startKey = prefix + 'audio-start.' + scope;
-    const pageStart = Number(document.querySelector('meta[name="notification-audio-start"]')?.content) || Date.now();
-    let baseline = pageStart;
-    let serverOffset = pageStart - Date.now();
-    try { const prior = sessionStorage.getItem(startKey); if(prior !== null) baseline = Number(prior) || pageStart; else sessionStorage.setItem(startKey,String(pageStart)); } catch {}
-    const localPlayed = new Set();
-    function played() { try { return new Set([...localPlayed,...JSON.parse(localStorage.getItem(playedKey)||'[]')]); } catch { return new Set(localPlayed); } }
-    function remember(event) { localPlayed.add(event); if(localPlayed.size>1000)localPlayed.delete(localPlayed.values().next().value); try { localStorage.setItem(playedKey,JSON.stringify([...played()].slice(-1000))); } catch {} }
-    const rank = {critical:3, moderate:2, low:1};
-    const cooldownMs = 4000;
-    const maxAgeMs = 30000;
-    let lastPlayback = 0, lastRank = 0;
-    const cooldownKey=prefix+'burst-cooldown-v1';
-    const quietKey=prefix+'quiet-signal-v1';
-    function cooling(tier) {
-        try {const saved=JSON.parse(localStorage.getItem(cooldownKey)||'null');if(saved&&Number(saved.at)>lastPlayback){lastPlayback=Number(saved.at);lastRank=Number(saved.rank);}}catch{}
-        return Date.now()-lastPlayback<cooldownMs && rank[tier]<=lastRank;
-    }
-    function recordPlayback(tier) {
-        lastPlayback=Date.now();lastRank=rank[tier];
-        try{localStorage.setItem(cooldownKey,JSON.stringify({at:lastPlayback,rank:lastRank}));}catch{}
-    }
-    let chatMuted=false;
-    window.addEventListener('tabangnow:chat-sound-preference',e=>{if(String(e.detail?.user)===userId){chatMuted=!!e.detail.muted;if(chatMuted)quiet(item=>item.channel==='chat');}});
-    function muted(item) { if(item.channel!=='chat')return false; try{const value=localStorage.getItem('tabangnow.chat.muted.'+userId);return value===null?chatMuted:value==='1';}catch{return chatMuted;} }
-    function consumeEvents(events) {
-        if (!Array.isArray(events)) { pending.clear(); stopActive(); return; }
-        const delivered = played();
-        const current = new Set(events.map(item=>item.event));
-        if (activeItem && !current.has(activeItem.event)) stopActive();
-        for (const [event] of pending) if (!current.has(event) || delivered.has(event)) pending.delete(event);
-        for (const item of events) {
-            if(typeof item.event!=='string' || !Object.hasOwn(assets,item.tier) || Number(item.issued_at_ms)<=baseline || delivered.has(item.event) || Date.now()+serverOffset-Number(item.issued_at_ms)>maxAgeMs) continue;
-            if(muted(item)){remember(item.event);continue;}
-            if (activeItem && rank[item.tier] <= rank[activeItem.tier]) { remember(item.event); continue; }
-            if (cooling(item.tier)) {remember(item.event);continue;}
-            pending.set(item.event,item);
-        }
-        if (activeItem && [...pending.values()].some(item=>rank[item.tier]>rank[activeItem.tier])) stopActive();
-    }
-    let context, timer, busy = false, flushing = false, stopped = false;
+    const ackKey = prefix + 'audio-device-ack-v4';
+    const backgroundKey = prefix + 'audio-background-heard-v4';
+    const visitKey = prefix + 'audio-last-visit-v4';
     const pending = new Map();
+    const localAck = new Set();
+    const backgroundHeard = new Set();
     const buffers = new Map();
-    const seen = new Map();
-    function read(storage, key) {
-        try {
-            const value = storage.getItem(key);
-            return value === null ? null : Number(value) || 0;
-        } catch { return seen.get(key) ?? null; }
+    const cursors = new Map();
+    const startTime = Number(meta('notification-audio-start')) || Date.now();
+    const load = (key, fallback) => {try {return JSON.parse(localStorage.getItem(key)) ?? fallback;} catch {return fallback;}};
+    const save = (key,value) => {try {localStorage.setItem(key,JSON.stringify(value));}catch {}};
+    const storedVisit = Number(load(visitKey,0));
+    // New devices receive recent events; returning devices catch up to one day of critical alerts.
+    const baseline = storedVisit > 0 ? Math.max(startTime-86400000, storedVisit-5000) : startTime-300000;
+    let offset = startTime-Date.now(), context, active=null, busy=false, flushing=false, stopped=false, paused=false;
+    let timer, retryAt=0, pollController, enableButton, permissionBlocked=false;
+    const sameAccount = () => !stopped && meta('notification-user-id') === userId && meta('notification-audio-scope') === scope;
+    const foreground = () => !document.hidden && document.hasFocus();
+    const list = key => {const value=load(key,[]);return Array.isArray(value)?value:[];};
+    const acked = () => new Set([...localAck,...list(ackKey)]);
+    function remember(event) {
+        localAck.add(event); if(localAck.size>2000)localAck.delete(localAck.values().next().value);
+        save(ackKey,[...acked()].slice(-2000)); pending.delete(event); backgroundHeard.delete(event);
+        save(backgroundKey,list(backgroundKey).filter(id=>id!==event));
+        refreshEnable();
     }
-    function write(storage, key, id) {
-        seen.set(key, id);
-        try { storage.setItem(key, String(id)); } catch { /* Storage may be disabled. */ }
+    function markBackground(event) {
+        backgroundHeard.add(event);
+        save(backgroundKey,[...new Set([...list(backgroundKey),event])].slice(-2000));
     }
-    function stop() {
-        stopped = true;
-        pending.clear();
-        stopActive();
-        if (timer) clearInterval(timer);
+    // Chat preference is stored as the string '1' by the existing staff-chat UI.
+    function chatMuted(item) {if(item.channel!=='chat')return false;try{return localStorage.getItem('tabangnow.chat.muted.'+userId)==='1';}catch{return false;}}
+    function stopActive() {if(active){active.interrupted=true;try{active.stop();}catch{}}}
+    function showEnable() {
+        if(!permissionBlocked || !pending.size || !sameAccount() || !foreground() || !document.body)return;
+        if(!enableButton?.isConnected){
+            enableButton=document.createElement('button');enableButton.type='button';enableButton.textContent='Enable alert sounds';
+            enableButton.setAttribute('aria-label','Enable website notification audio');
+            Object.assign(enableButton.style,{position:'fixed',right:'16px',bottom:'16px',zIndex:'10000',padding:'10px 16px',borderRadius:'12px',background:'var(--tn-page-bg,#fff)',color:'var(--tn-text,#172554)',border:'1px solid var(--tn-border,#94a3b8)',boxShadow:'0 4px 16px #0002',fontWeight:'600'});
+            enableButton.addEventListener('click',unlockAudio);document.body.append(enableButton);
+        }
     }
-    function sameAccount() {
-        return !stopped && document.querySelector('meta[name="notification-user-id"]')?.content === userId && document.querySelector('meta[name="notification-audio-scope"]')?.content === scope;
+    function hideEnable(){enableButton?.remove();}
+    function refreshEnable(){
+        if(!pending.size)permissionBlocked=false;
+        if(permissionBlocked&&pending.size&&foreground())showEnable();else hideEnable();
     }
-    async function bufferFor(tier) {
-        if (!buffers.has(tier)) {
-            const promise = fetch(new URL(`/notification-audio/${assets[tier]}`, window.location.origin), { credentials: 'same-origin' })
-                .then(response => {
-                    if (!response.ok) throw new Error('Notification audio unavailable');
-                    return response.arrayBuffer();
-                })
-                .then(bytes => context.decodeAudioData(bytes));
-            buffers.set(tier, promise);
-            promise.catch(() => buffers.delete(tier));
+    async function unlockAudio() {
+        if(!sameAccount()||paused)return;
+        const AudioContextClass=window.AudioContext||window.webkitAudioContext;
+        if(AudioContextClass){try{context??=new AudioContextClass();if(context.state!=='running')await context.resume();if(context.state==='running'){permissionBlocked=false;hideEnable();}}catch{}}
+        // Fallback playback is attempted even where Web Audio is unavailable.
+        retryAt=0;for(const item of pending.values())item.retryAt=0;void flush();
+    }
+    async function bufferFor(tier){
+        if(!buffers.has(tier)){
+            const promise=fetch(`/notification-audio/${assets[tier]}`,{credentials:'same-origin',signal:AbortSignal.timeout(10000)})
+                .then(r=>{if(!r.ok)throw Error('Audio asset unavailable');return r.arrayBuffer();})
+                .then(b=>context.decodeAudioData(b));
+            buffers.set(tier,promise);promise.catch(()=>buffers.delete(tier));
         }
         return buffers.get(tier);
     }
-    async function unlockAudio() {
-        if (!sameAccount()) return;
-        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-        if (!AudioContextClass) return;
-        try {
-            context ??= new AudioContextClass();
-            if (context.state !== 'running') await context.resume();
-            if (context.state === 'running') {
-                for (const tier of Object.keys(assets)) bufferFor(tier).catch(() => {});
-                void flush();
+    function eligible(item){return sameAccount()&&!paused&&pending.has(item.event)&&!acked().has(item.event)&&!chatMuted(item);}
+    async function play(item){
+        if(!eligible(item))return false;
+        const session={item,interrupted:false,started:false,background:!foreground(),stop:()=>{}};
+        active=session;
+        function started(){session.started=true;session.background=!foreground();if(session.background&&item.tier==='critical')markBackground(item.event);permissionBlocked=false;hideEnable();}
+        try{
+            if(context?.state==='running'){
+                let buffer;
+                try{buffer=await bufferFor(item.tier);}catch{}
+                if(buffer){
+                    if(!eligible(item)||session.interrupted)return false;
+                    const source=context.createBufferSource();source.buffer=buffer;source.connect(context.destination);
+                    await new Promise((resolve,reject)=>{
+                        let timeout;const done=()=>{clearTimeout(timeout);resolve();};
+                        session.stop=()=>{try{source.stop();}catch{}done();};source.onended=done;
+                        try{source.start();started();timeout=setTimeout(()=>{session.interrupted=true;session.stop();},Math.max(1000,buffer.duration*1000+3000));}catch(e){reject(e);}
+                    }).finally(()=>source.disconnect());
+                    return session.started&&!session.interrupted;
+                }
             }
-        } catch { /* Retry on the next user interaction. */ }
-    }
-    let activeSource = null, activeItem = null;
-    function stopActive() { try { activeSource?.stop(); } catch {} }
-    function quiet(predicate) {
-        for (const [key,item] of pending) if (predicate(item)) { remember(key); pending.delete(key); }
-        if(activeItem && predicate(activeItem)) { remember(activeItem.event); stopActive(); }
-    }
-    // Reading a chat or opening the bell stops current sound in this browser origin.
-    function applyQuiet(detail) {
-        if(detail.kind==='bell') quiet(item=>['ordinary','emergency'].includes(item.channel));
-        if(detail.kind==='chat') {
-            const ids=new Set((detail.ids||[]).map(Number));
-            quiet(item=>item.channel==='chat'&&ids.has(Number(item.subject_id)));
-        }
-    }
-    function signalQuiet(detail) {
-        applyQuiet(detail);
-        try{localStorage.setItem(quietKey,JSON.stringify({...detail,at:Date.now()}));}catch{}
-    }
-    window.addEventListener('tabangnow:chat-read',e=>{
-        if(String(e.detail?.user)===userId) signalQuiet({kind:'chat',ids:e.detail.ids||[]});
-    });
-    document.addEventListener('toggle',e=>{
-        if(e.target?.matches?.('.tn-notification-menu')&&e.target.open) signalQuiet({kind:'bell'});
-    },true);
-    document.addEventListener('submit',e=>{
-        const form=e.target;
-        if(form?.closest?.('.tn-notification-menu'))signalQuiet({kind:'bell'});
-        else if(form?.closest?.('main') && /\/official\/alerts(?:\/|$)/.test(window.location.pathname))signalQuiet({kind:'bell'});
-    },true);
-    window.addEventListener('storage',e=>{
-        if(e.key!==quietKey||!e.newValue)return;
-        try{const detail=JSON.parse(e.newValue);if(Date.now()-detail.at<5000)applyQuiet(detail);}catch{}
-    });
-    async function sound(item) {
-        if (!sameAccount() || context?.state !== 'running') return false;
-        const buffer = await bufferFor(item.tier);
-        const run = async () => {
-            if (!sameAccount() || context?.state !== 'running') return false;
-            if (!pending.has(item.event) || played().has(item.event)) return true;
-            if (muted(item)) { remember(item.event); return true; }
-            // Coalesce the burst into a single sound at the highest priority.
-            // If a higher priority arrived while waiting on the buffer/lock, select it first.
-            if ([...pending.values()].some(next=>rank[next.tier]>rank[item.tier])) return false;
-            const burst=[...pending.values()].filter(next=>rank[next.tier]<=rank[item.tier]);
-            if (cooling(item.tier)) {
-                for(const next of burst){remember(next.event);pending.delete(next.event);}return true;
-            }
-            const source = context.createBufferSource();
-            source.buffer = buffer; source.connect(context.destination);
+            // HTML media fallback for unsupported Web Audio or a decode failure.
+            if(!eligible(item)||session.interrupted)return false;
+            const audio=new Audio(`/notification-audio/${assets[item.tier]}`);
             await new Promise((resolve,reject)=>{
-                source.onended=resolve; activeSource=source; activeItem=item;
-                try {
-                    source.start(); recordPlayback(item.tier);
-                    for(const next of burst){remember(next.event);pending.delete(next.event);}
-                } catch(error) { reject(error); }
-            }).finally(()=>{ if(activeSource===source){activeSource=null;activeItem=null;} source.disconnect(); });
-            return true;
+                let timeout;const done=()=>{clearTimeout(timeout);resolve();};
+                session.stop=()=>{audio.pause();done();};audio.onended=done;audio.onerror=()=>{clearTimeout(timeout);reject(Error('Audio asset unavailable'));};
+                timeout=setTimeout(()=>{session.interrupted=true;session.stop();},12000);
+                audio.play().then(()=>{clearTimeout(timeout);if(session.interrupted){audio.pause();done();return;}started();timeout=setTimeout(()=>{session.interrupted=true;session.stop();},Number.isFinite(audio.duration)?audio.duration*1000+3000:90000);}).catch(error=>{clearTimeout(timeout);reject(error);});
+            });
+            return session.started&&!session.interrupted;
+        }catch(error){
+            // Network/decode/media errors are not autoplay permission failures.
+            permissionBlocked=error?.name==='NotAllowedError';
+            refreshEnable();retryAt=Date.now()+5000;return false;
+        }
+        finally{if(active===session)active=null;}
+    }
+    async function flush(){
+        if(flushing||!sameAccount()||paused||Date.now()<retryAt)return;
+        const item=[...pending.values()].filter(x=>eligible(x)&&(!x.retryAt||Date.now()>=x.retryAt)).sort((a,b)=>rank[b.tier]-rank[a.tier]||a.issued_at_ms-b.issued_at_ms)[0];
+        if(!item)return;
+        flushing=true;
+        const run=async()=>{
+            if(!eligible(item))return;
+            const complete=await play(item);
+            if(complete&&eligible(item)){
+                if(item.tier==='critical'&&!foreground()){item.retryAt=Date.now()+10000;}
+                else remember(item.event);
+            }else if(eligible(item))item.retryAt=Date.now()+1000;
         };
-        return navigator.locks?.request ? navigator.locks.request(prefix + 'sound', run) : run();
+        try{if(navigator.locks?.request)await navigator.locks.request(prefix+'sound-v4',{ifAvailable:true},lock=>lock?run():undefined);else await run();}
+        finally{flushing=false;}
     }
-    async function flush() {
-        if (flushing || !sameAccount() || context?.state !== 'running') return;
-        flushing = true;
-        try {
-            while (pending.size && sameAccount() && context?.state==='running') {
-                const item=[...pending.values()].sort((a,b)=>rank[b.tier]-rank[a.tier] || a.issued_at_ms-b.issued_at_ms)[0];
-                if (Date.now()+serverOffset-Number(item.issued_at_ms)>maxAgeMs) {remember(item.event);pending.delete(item.event);continue;}
-                if (!(await sound(item))) break;
-                pending.delete(item.event);
-            }
-        } catch (error) { console.debug('TabangNow audio will retry on next interaction or poll.',error); }
-        finally { flushing=false; }
+    function consumeEvents(events){
+        if(!Array.isArray(events))return; // A transport failure must not discard pending alerts.
+        const current=new Set(events.map(item=>item.event));const done=acked();
+        for(const [id] of pending)if(!current.has(id)||done.has(id))pending.delete(id);
+        if(active&&(!current.has(active.item.event)||done.has(active.item.event)))stopActive();
+        for(const item of events){
+            const age=Date.now()+offset-Number(item.issued_at_ms);
+            if(typeof item.event!=='string'||!Object.hasOwn(assets,item.tier)||!Number.isFinite(age)||age>(item.tier==='critical'?86400000:300000)||Number(item.issued_at_ms)<baseline||done.has(item.event))continue;
+            if(chatMuted(item)){remember(item.event);continue;}
+            if(!pending.has(item.event))pending.set(item.event,item);
+        }
+        if(active&&[...pending.values()].some(x=>rank[x.tier]>rank[active.item.tier]))stopActive();
+        refreshEnable();
     }
-    function observe(channel, id, notification) {
-        const valid = Number.isSafeInteger(id) && id > 0;
-        const previous = read(sessionStorage, cursorKeys[channel]);
-        if (previous === null) { write(sessionStorage, cursorKeys[channel], valid ? id : 0); return null; }
-        if (!valid || id <= previous || !notification || Number(notification.id) !== id) return null;
-        write(sessionStorage, cursorKeys[channel], id);
-        window.dispatchEvent(new CustomEvent('tabangnow:notification-received', { detail: notification }));
-        const tier = notification.alert_tier;
-        if (!Object.hasOwn(assets, tier) || notification.is_read) return null;
-        return { channel, id, tier };
+    function enterWebsite(){
+        if(!sameAccount()||!foreground())return;
+        // A critical alert that has actually started on this device can stop when the recipient returns.
+        // An alert not yet played (autoplay blocked/offline) must still get its first audible delivery.
+        const heard=new Set([...backgroundHeard,...list(backgroundKey)]);
+        for(const id of heard)remember(id);
+        if(active?.item.tier==='critical'&&heard.has(active.item.event))stopActive();
+        refreshEnable();void poll();void flush();
     }
-    async function poll() {
-        if (busy || !sameAccount()) return;
-        busy = true;
-        try {
-            const response = await fetch(pulseUrl, { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' } });
-            if ([401,403,419].includes(response.status) || response.redirected) { stop(); return; }
-            if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) return;
-            const payload = await response.json();
-            if (String(payload.user_id) !== userId) { stop(); return; }
-            const serverTime=Date.parse(payload.server_time); if(Number.isFinite(serverTime)) serverOffset=serverTime-Date.now();
-            const data = payload.data ?? {};
-            observe('emergency', Number(data.latest_emergency_notification_id ?? 0), data.emergency_notification);
-            observe('ordinary', Number(data.latest_notification_id ?? 0), data.notification);
-            consumeEvents(data.audio_delivery_events);
-            void flush();
-        } catch (error) { console.debug('Notification pulse temporarily unavailable.', error); }
-        finally { busy = false; }
+    function observe(channel,id,notification){
+        if(!Number.isSafeInteger(id)||id<=0||!notification)return;
+        const key=prefix+'cursor-v4.'+channel;let old=cursors.get(key);
+        if(old===undefined){try{old=Number(sessionStorage.getItem(key))||0;}catch{old=0;}}
+        if(id<=old)return;cursors.set(key,id);try{sessionStorage.setItem(key,String(id));}catch{}
+        if(old>0)window.dispatchEvent(new CustomEvent('tabangnow:notification-received',{detail:notification}));
     }
-    for (const event of ['pointerdown', 'keydown', 'touchstart']) {
-        document.addEventListener(event, unlockAudio, { passive: true });
+    async function poll(){
+        if(busy||paused||!sameAccount())return;busy=true;pollController=new AbortController();
+        const deadline=setTimeout(()=>pollController?.abort(),10000);
+        try{
+            const response=await fetch(pulseUrl,{credentials:'same-origin',cache:'no-store',signal:pollController.signal,headers:{Accept:'application/json','X-Requested-With':'XMLHttpRequest'}});
+            if([401,403,419].includes(response.status)||response.redirected){stop();return;}
+            if(!response.ok||!response.headers.get('content-type')?.includes('application/json'))return;
+            const payload=await response.json();if(!sameAccount()||String(payload.user_id)!==userId){stop();return;}
+            const serverTime=Date.parse(payload.server_time);if(Number.isFinite(serverTime))offset=serverTime-Date.now();
+            const data=payload.data||{};
+            observe('ordinary',Number(data.latest_notification_id),data.notification);
+            observe('emergency',Number(data.latest_emergency_notification_id),data.emergency_notification);
+            // Fallback uses existing notification events only when the transport queue is unavailable.
+            const events=Array.isArray(data.audio_delivery_events)?data.audio_delivery_events:Array.isArray(data.audio_events)?data.audio_events.filter(x=>x.tier!=='silent').map(x=>({...x,subject_id:x.id,issued_at_ms:Number(x.issued_at_ms)})):null;
+            consumeEvents(events);
+            // Do not advance catch-up time past a still-unplayed event (reload/crash recovery).
+            const earliest=[...pending.values()].reduce((n,x)=>Math.min(n,Number(x.issued_at_ms)),Date.now()+offset);
+            save(visitKey,earliest-1);void flush();
+        }catch{}finally{clearTimeout(deadline);busy=false;pollController=null;}
     }
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) void poll(); });
-    window.addEventListener('pagehide', stop);
-    window.addEventListener('pageshow', event=>{if(event.persisted && !stopped)void poll();});
-    document.addEventListener('livewire:navigating', () => { stopActive(); });
-    document.addEventListener('livewire:navigated', () => { if (!sameAccount()) stop(); else void poll(); });
-    function start() { void poll(); timer = setInterval(poll, 5000); }
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
-    else start();
+    function quietChat(ids){const wanted=new Set(ids.map(Number));for(const [id,item] of pending)if(item.channel==='chat'&&wanted.has(Number(item.subject_id)))remember(id);if(active?.item.channel==='chat'&&wanted.has(Number(active.item.subject_id)))stopActive();}
+    window.addEventListener('tabangnow:chat-read',e=>{if(String(e.detail?.user)===userId)quietChat(e.detail.ids||[]);});
+    window.addEventListener('tabangnow:chat-sound-preference',e=>{if(String(e.detail?.user)===userId&&e.detail.muted){for(const [id,item] of pending)if(item.channel==='chat')remember(id);if(active?.item.channel==='chat')stopActive();}});
+    document.addEventListener('toggle',e=>{if(e.target?.matches?.('.tn-notification-menu')&&e.target.open){enterWebsite();}} ,true);
+    window.addEventListener('storage',e=>{if(e.key===ackKey){const done=acked();for(const [id] of pending)if(done.has(id))pending.delete(id);if(active&&done.has(active.item.event))stopActive();refreshEnable();}});
+    for(const event of ['pointerdown','keydown','touchstart'])document.addEventListener(event,unlockAudio,{passive:true});
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)enterWebsite();else{hideEnable();if(active?.item.tier==='critical'&&active.started){active.background=true;markBackground(active.item.event);}}});
+    window.addEventListener('focus',enterWebsite);
+    window.addEventListener('blur',()=>{hideEnable();if(active?.item.tier==='critical'&&active.started){active.background=true;markBackground(active.item.event);}});
+    function stop(){stopped=true;clearInterval(timer);pollController?.abort();stopActive();pending.clear();hideEnable();}
+    window.addEventListener('pagehide',()=>{paused=true;clearInterval(timer);pollController?.abort();stopActive();hideEnable();});
+    window.addEventListener('pageshow',e=>{if(e.persisted&&!stopped){paused=false;start();enterWebsite();}});
+    document.addEventListener('livewire:navigated',()=>{if(!sameAccount())stop();else{enterWebsite();refreshEnable();}});
+    function start(){clearInterval(timer);if(foreground())enterWebsite();else void poll();timer=setInterval(()=>{void poll();void flush();},5000);refreshEnable();}
+    if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
 })();

@@ -151,8 +151,8 @@ class TanodBarangayRoutingTest extends TestCase
         $this->actingAs($official)->get(route('official.roster.index'))
             ->assertOk()->assertSee('Official Roster')->assertSee('Operational barangay')
             ->assertSee('Agtambi')->assertSee('Duyoc');
-        $this->get(route('official.alerts.index'))->assertOk()->assertSee('Operational Alerts');
-        $this->get(route('official.tasks.index'))->assertOk()->assertSee('Response Tasks');
+        $this->get('/official/alerts')->assertNotFound();
+        $this->get('/official/tasks')->assertNotFound();
     }
 
     private function barangay(

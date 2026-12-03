@@ -5,16 +5,14 @@
 @section('content')
 <div class="space-y-6">
     <div class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-        <a href="{{ route('admin.users.index') }}"
-           class="inline-flex text-sm font-semibold text-blue-700 hover:text-blue-900">
-            ← Back to User Management
-        </a>
 
-        <div class="mt-4 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+
+        <div class=" flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
             <div>
-                <p class="text-sm font-bold uppercase tracking-wide text-blue-700">
-                    User Account
-                </p>
+                <div class="tn-module-title-row">
+    @include('components.module-back-button', ['href' => route('admin.users.index'), 'label' => 'Back to User Management'])
+    <h1 class="text-xl font-bold text-slate-900">User Account</h1>
+</div>
             </div>
 
             <div class="flex flex-wrap gap-2">

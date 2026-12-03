@@ -64,12 +64,8 @@ class BarangayMapController extends Controller
                     'barangay' => $this->barangayName(
                         $incident
                     ),
-                    'location' => $incident->map_location_name
-                        ?: (
-                            $incident->location_address
-                            ?? $incident->address
-                            ?? 'No location name'
-                        ),
+                    'location' => \App\Support\WebsiteLocationLabel::display($incident->map_location_name
+                        ?: ($incident->location_address ?? $incident->address ?? 'No location name')),
                     'status' => $this->incidentStatus(
                         $incident
                     ),

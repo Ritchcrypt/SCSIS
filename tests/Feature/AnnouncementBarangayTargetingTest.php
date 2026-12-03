@@ -336,6 +336,28 @@ class AnnouncementBarangayTargetingTest extends TestCase
         );
     }
 
+    public function test_deru_emergency_broadcast_targets_active_dao_residents_only(): void
+    {
+        config(['services.firebase.push_enabled' => false]);
+        $admin = User::factory()->create(['role'=>'admin', 'is_active'=>true]);
+        $official = User::factory()->create(['role'=>'official', 'is_active'=>true]);
+        $a = Barangay::query()->where('barangay_name','Agtambi')->firstOrFail();
+        $b = Barangay::query()->where('barangay_name','Duyoc')->firstOrFail();
+        $one = User::factory()->create(['role'=>'resident','is_active'=>true,'barangay_id'=>$a->id]);
+        $two = User::factory()->create(['role'=>'resident','is_active'=>true,'barangay_id'=>$b->id]);
+        $inactive = User::factory()->create(['role'=>'resident','is_active'=>false,'barangay_id'=>$b->id]);
+        $payload = ['title'=>'Test emergency broadcast', 'content'=>'Test safety notice.', 'category'=>'general', 'priority'=>'normal', 'audience'=>'everyone', 'barangay_ids'=>[$a->id], 'activate_calamity_mode'=>1, 'resident_emergency_broadcast'=>1];
+        $this->actingAs($official)->postJson(route('official.announcements.store'),$payload)->assertForbidden();
+        $this->actingAs($admin)->post(route('admin.announcements.store'),$payload)->assertRedirect()->assertSessionHasNoErrors();
+        $notice=Announcement::query()->where('title',$payload['title'])->firstOrFail();
+        $this->assertSame('residents',$notice->audience);
+        $this->assertSame('emergency',$notice->priority);
+        $this->assertFalse($notice->activate_calamity_mode);
+        $this->assertSame(20,$notice->targetBarangays()->count());
+        foreach ([$one,$two] as $resident) $this->assertDatabaseHas('notifications',['user_id'=>$resident->id,'source_id'=>$notice->id,'type'=>'announcement']);
+        foreach ([$admin,$official,$inactive] as $excluded) $this->assertDatabaseMissing('notifications',['user_id'=>$excluded->id,'source_id'=>$notice->id,'type'=>'announcement']);
+    }
+
     public function test_announcement_requires_at_least_one_target_barangay(): void
     {
         $admin = User::factory()->create([

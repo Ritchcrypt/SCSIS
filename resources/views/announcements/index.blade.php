@@ -69,7 +69,7 @@
             <button type="button"
                     onclick="openAnnouncementModal()"
                     class="inline-flex items-center justify-center rounded-xl bg-blue-950 px-5 py-3 text-sm font-bold text-white shadow-sm hover:bg-blue-900">
-                + Post Announcement
+                Post Announcement
             </button>
         @endif
     </div>
@@ -120,15 +120,6 @@
 
                 $showInWeatherFeed = (bool) ($announcement->show_in_weather_feed ?? false);
 
-                $targetBarangayNames = (
-                    $barangayTargetingReady
-                    && $announcement->relationLoaded('targetBarangays')
-                )
-                    ? $announcement->targetBarangays
-                        ->pluck('barangay_name')
-                        ->values()
-                    : collect();
-
                 $destroyRouteName = match ($role) {
                     'admin' => \Illuminate\Support\Facades\Route::has('admin.announcements.destroy')
                         ? 'admin.announcements.destroy'
@@ -161,13 +152,24 @@
                                     {{ $announcement->title }}
                                 </h2>
 
-                                <span class="rounded-full border px-3 py-1 text-xs font-bold {{ $categoryClass }}">
-                                    {{ $announcement->display_category }}
-                                </span>
-
-                                <span class="rounded-full border px-3 py-1 text-xs font-bold {{ $priorityClass }}">
-                                    {{ $announcement->display_priority }}
-                                </span>
+                                {{-- Display only operationally meaningful badges; never duplicate severity. --}}
+                                @if ($announcement->activate_calamity_mode)
+                                    <span class="rounded-full border border-red-200 bg-red-100 px-3 py-1 text-xs font-bold text-red-700">
+                                        Calamity Mode
+                                    </span>
+                                @elseif ($announcement->category === 'calamity')
+                                    <span class="rounded-full border border-red-200 bg-red-100 px-3 py-1 text-xs font-bold text-red-700">
+                                        Calamity
+                                    </span>
+                                @elseif ($announcement->category === 'emergency' || $announcement->priority === 'emergency')
+                                    <span class="rounded-full border border-red-200 bg-red-100 px-3 py-1 text-xs font-bold text-red-700">
+                                        Emergency
+                                    </span>
+                                @elseif ($announcement->priority === 'urgent')
+                                    <span class="rounded-full border border-orange-200 bg-orange-100 px-3 py-1 text-xs font-bold text-orange-700">
+                                        Urgent
+                                    </span>
+                                @endif
 
                                 @if ($showInWeatherFeed)
                                     <span class="rounded-full border border-blue-200 bg-blue-100 px-3 py-1 text-xs font-bold text-blue-700">
@@ -178,12 +180,6 @@
                                 @if (! $announcement->is_active)
                                     <span class="rounded-full border border-slate-200 bg-slate-100 px-3 py-1 text-xs font-bold text-slate-600">
                                         Inactive
-                                    </span>
-                                @endif
-
-                                @if ($announcement->activate_calamity_mode)
-                                    <span class="rounded-full border border-red-200 bg-red-100 px-3 py-1 text-xs font-bold text-red-700">
-                                        Calamity Mode
                                     </span>
                                 @endif
                             </div>
@@ -204,15 +200,6 @@
                                 <span>•</span>
                                 <span>{{ $announcement->display_audience }}</span>
 
-                                @if ($barangayTargetingReady)
-                                    <span>•</span>
-                                    <span>
-                                        Barangay:
-                                        {{ $targetBarangayNames->isNotEmpty()
-                                            ? $targetBarangayNames->join(', ')
-                                            : 'Legacy / Unscoped' }}
-                                    </span>
-                                @endif
                             </div>
                         </div>
                     </div>
@@ -240,6 +227,7 @@
         @endif
         <form method="POST"
               action="{{ route($destroyRouteName, $announcement) }}"
+              data-tn-no-draft
               class="m-0">
             @csrf
             @method('DELETE')
@@ -270,24 +258,16 @@
                 </div>
             </div>
         @empty
-            <div class="rounded-2xl border border-dashed border-slate-300 bg-white p-14 text-center shadow-sm">
-                <h3 class="text-base font-bold text-slate-900">
-                    No announcements yet
-                </h3>
+            <div class="rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-6 py-14 text-center">
+                <div class="text-4xl" aria-hidden="true">📢</div>
 
-                <p class="mt-2 text-sm text-slate-500">
-                    {{ $canManageAnnouncements
-                        ? 'Post the first community announcement, advisory, or emergency notice.'
-                        : 'No community announcements, advisories, or emergency notices are available yet.' }}
+                <h2 class="mt-4 text-lg font-black text-slate-900">
+                    No announcements available
+                </h2>
+
+                <p class="mt-1 text-sm text-slate-500">
+                    Community announcements, advisories and emergency notices will appear here.
                 </p>
-
-                @if ($canManageAnnouncements && $storeRouteName)
-                    <button type="button"
-                            onclick="openAnnouncementModal()"
-                            class="mt-5 inline-flex items-center justify-center rounded-xl bg-blue-950 px-5 py-3 text-sm font-bold text-white shadow-sm hover:bg-blue-900">
-                        + Post Announcement
-                    </button>
-                @endif
             </div>
         @endforelse
     </div>
@@ -301,7 +281,7 @@
 
 @if ($canManageAnnouncements && $storeRouteName)
     {{-- Post Announcement Modal --}}
-    <div id="announcementModal" class="fixed inset-0 z-50 {{ $errors->any() && old('title') !== null ? 'flex' : 'hidden' }} items-center justify-center bg-black/40 p-4">
+    <div id="announcementModal" class="fixed inset-0 z-50 {{ session('tn_announcement_manage') || ($errors->any() && old('_tn_announcement_form') === 'create') ? 'flex' : 'hidden' }} items-center justify-center bg-black/40 p-4">
         <div class="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
             <div class="mb-6 flex items-center justify-between">
                 <h2 class="text-xl font-bold text-slate-900">
@@ -315,30 +295,17 @@
                 </button>
             </div>
 
-            <form method="POST" action="{{ $storeAction }}" enctype="multipart/form-data" data-tn-draft class="space-y-5">
+            @include('components.announcement-preset-manager')
+
+            <form method="POST" action="{{ $storeAction }}" enctype="multipart/form-data" data-tn-draft data-tn-draft-quiet class="space-y-5">
                 @csrf
+                <input type="hidden" name="_tn_announcement_form" value="create">
 
-                <div>
-                    <label for="title" class="mb-2 block text-sm font-semibold text-slate-700">
-                        Title *
-                    </label>
-
-                    <input id="title"
-                           type="text"
-                           name="title"
-                           value="{{ old('title') }}"
-                           required
-
-                           class="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-700 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200">
-
-                    @error('title')
-                        <p class="mt-2 text-sm font-medium text-red-600">{{ $message }}</p>
-                    @enderror
-                </div>
+                @include('components.announcement-picker')
 
                 <div>
                     <label for="content" class="mb-2 block text-sm font-semibold text-slate-700">
-                        Content *
+                        Content
                     </label>
 
                     <textarea id="content"
@@ -354,38 +321,6 @@
                 </div>
 
                 <div class="grid gap-5 md:grid-cols-2">
-                    <div>
-                        <label for="category" class="mb-2 block text-sm font-semibold text-slate-700">
-                            Category
-                        </label>
-
-                        <select id="category"
-                                name="category"
-                                class="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-700 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200">
-                            @foreach ($categories as $value => $label)
-                                <option value="{{ $value }}" @selected(old('category', 'general') === $value)>
-                                    {{ $label }}
-                                </option>
-                            @endforeach
-                        </select>
-                    </div>
-
-                    <div>
-                        <label for="priority" class="mb-2 block text-sm font-semibold text-slate-700">
-                            Priority
-                        </label>
-
-                        <select id="priority"
-                                name="priority"
-                                class="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-700 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200">
-                            @foreach ($priorities as $value => $label)
-                                <option value="{{ $value }}" @selected(old('priority', 'normal') === $value)>
-                                    {{ $label }}
-                                </option>
-                            @endforeach
-                        </select>
-                    </div>
-
                     <div>
                         <label for="audience" class="mb-2 block text-sm font-semibold text-slate-700">
                             Audience
@@ -407,12 +342,8 @@
                 <div class="rounded-2xl border border-blue-200 bg-blue-50/50 p-5">
                     <div class="flex flex-col gap-1">
                         <label class="text-sm font-bold text-slate-800">
-                            Target Barangays *
+                            Target Barangays
                         </label>
-
-                        <p class="text-sm leading-6 text-slate-600">
-                            Only users assigned to the selected barangays and matching the chosen audience will receive and see this announcement.
-                        </p>
                     </div>
 
                     @if (! $barangayTargetingReady)
@@ -477,10 +408,6 @@
                         <p class="text-sm font-bold text-red-700">
                             🚨 Activate Calamity Mode
                         </p>
-
-                        <p class="mt-1 text-sm text-red-600">
-                            Sends an emergency-priority alert only to matching users in the selected barangays and automatically shows this announcement in the Weather & Disaster Feed.
-                        </p>
                     </div>
 
                     <input type="checkbox"
@@ -493,12 +420,7 @@
                 <label class="flex cursor-pointer items-center justify-between rounded-xl border border-blue-200 bg-blue-50 p-4">
                     <div>
                         <p class="text-sm font-bold text-blue-900">
-                            Show in Weather & Disaster Feed
-                        </p>
-
-                        <p class="mt-1 text-sm leading-5 text-blue-700">
-                            Use this for PAGASA, MDRRMO, flood, typhoon, evacuation, weather, emergency, or disaster advisories.
-                            Normal announcements should stay unchecked.
+                            🌦️ Show in Weather & Disaster Feed
                         </p>
                     </div>
 
@@ -513,7 +435,7 @@
                     @include('components.announcement-photo-input', ['announcement' => null])
                 @endif
 
-                <div class="flex justify-end gap-3 border-t border-slate-200 pt-5">
+                <div class="flex flex-wrap items-center justify-end gap-3 border-t border-slate-200 pt-5">
                     <button type="button"
                             onclick="closeAnnouncementModal()"
                             class="rounded-xl border border-slate-300 px-5 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50">
@@ -524,6 +446,12 @@
                             class="rounded-xl bg-blue-950 px-5 py-2 text-sm font-bold text-white hover:bg-blue-900">
                         Post Announcement
                     </button>
+                    @if ($role === 'admin' && $barangayTargetingReady && $barangays->isNotEmpty())
+                        <button type="submit" name="resident_emergency_broadcast" value="1"
+                                class="rounded-xl bg-red-700 px-5 py-2 text-sm font-bold text-white hover:bg-red-800">
+                            Send Emergency Alert to Residents
+                        </button>
+                    @endif
                 </div>
             </form>
         </div>
@@ -546,6 +474,64 @@
                 }
             });
         }
+
+        function applyWebsiteAnnouncementPreset(select, automatic = false) {
+            const form = select.closest('form');
+            const title = form.elements.namedItem('title');
+            const content = form.elements.namedItem('content');
+            const custom = document.getElementById('tnAnnouncementCustomName');
+            if (!title || !content || !custom) return;
+            const option = select.selectedOptions[0];
+            custom.hidden = select.value !== 'custom';
+            title.required = select.value === 'custom';
+            if (!option?.dataset.title) {
+                if (!automatic && select.value === 'custom') {
+                    title.value = '';
+                    content.value = '';
+                    title.focus();
+                }
+                return;
+            }
+            for (const [field, value] of [[title, option.dataset.title], [content, option.dataset.content]]) {
+                field.value = value;
+                field.dispatchEvent(new Event('input', {bubbles:true}));
+                field.dispatchEvent(new Event('change', {bubbles:true}));
+            }
+            if (select.dataset.tnDeru === '1') {
+                const audience = form.elements.namedItem('audience');
+                if (audience) {
+                    audience.value = 'residents';
+                    audience.dispatchEvent(new Event('change', {bubbles:true}));
+                }
+                setAnnouncementBarangaySelection(true);
+            }
+            // Template selection never changes either independent checkbox.
+        }
+
+        (() => {
+            const picker = document.getElementById('tnAnnouncementPreset');
+            if (!picker) return;
+            const form = picker.closest('form');
+            const refresh = () => {
+                const title = form.elements.namedItem('title');
+                if (!picker.value && title.value) picker.value = 'custom';
+                const custom = document.getElementById('tnAnnouncementCustomName');
+                custom.hidden = picker.value !== 'custom';
+                title.required = picker.value === 'custom';
+            };
+            const pickSaved = () => {
+                const key = picker.dataset.tnPresetPick;
+                if (key && Array.from(picker.options).some(option => option.value === key)) {
+                    picker.value = key;
+                    applyWebsiteAnnouncementPreset(picker, true);
+                } else refresh();
+            };
+            pickSaved();
+            form.addEventListener('tn:draft-restored', () => {
+                // Existing drafts may restore asynchronously; explicitly added presets win only on this redirect.
+                queueMicrotask(pickSaved);
+            });
+        })();
 
         function openAnnouncementModal() {
             const modal = document.getElementById('announcementModal');

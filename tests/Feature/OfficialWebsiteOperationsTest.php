@@ -3,7 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\User;
-use App\Services\OfficialWorkService;
+use App\Services\OfficialRosterService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
@@ -62,51 +62,41 @@ final class OfficialWebsiteOperationsTest extends TestCase
             $this->assertFalse(Route::has($route));
         }
         foreach ([$this->admin, $this->resident, $this->legacy] as $actor) {
-            $this->actingAs($actor)->getJson(route('official.tasks.index'))->assertForbidden();
+            $this->actingAs($actor);
             $this->getJson(route('official.roster.index'))->assertForbidden();
-            $this->getJson(route('official.alerts.index'))->assertForbidden();
         }
         $this->actingAs($this->legacy)->getJson(route('dashboard'))->assertForbidden();
         $this->assertDatabaseHas('users', ['id'=>$this->legacy->id,'role'=>'tanod','is_active'=>true]);
     }
 
-    public function test_barangay_assignment_and_response_ownership(): void
+    public function test_retired_task_routes_are_absent_for_active_officials(): void
     {
-        $data = ['title'=>'Coordinate response','barangay_id'=>1,'priority'=>'normal'];
-        $this->actingAs($this->official)->post(route('official.tasks.store'), $data)->assertRedirect(route('official.tasks.index'));
-        $task = DB::table('official_work_tasks')->first();
-        $this->assertEqualsCanonicalizing([$this->official->id,$this->peer->id], DB::table('official_work_responses')->pluck('user_id')->all());
-        $this->actingAs($this->other)->patchJson(route('official.tasks.respond', $task->id), ['response_status'=>'accepted'])->assertForbidden();
-        $this->actingAs($this->peer)->patch(route('official.tasks.respond', $task->id), ['response_status'=>'accepted'])->assertRedirect();
-        $this->patchJson(route('official.tasks.respond', $task->id), ['response_status'=>'declined'])->assertUnprocessable();
-        $this->patchJson(route('official.tasks.status', $task->id), ['status'=>'closed'])->assertForbidden();
-        $this->actingAs($this->official)->patch(route('official.tasks.status', $task->id), ['status'=>'closed'])->assertRedirect();
-        $this->assertDatabaseHas('official_work_tasks', ['id'=>$task->id,'status'=>'closed']);
-        $this->assertDatabaseHas('official_work_responses', ['task_id'=>$task->id,'user_id'=>$this->peer->id,'response_status'=>'accepted']);
+        foreach (['index', 'store', 'respond', 'status'] as $action) {
+            $this->assertFalse(Route::has('official.tasks.'.$action));
+        }
+        $this->actingAs($this->official)->getJson('/official/tasks')->assertNotFound();
+        $this->postJson('/official/tasks', ['title' => 'Retired'])->assertNotFound();
+        $this->patchJson('/official/tasks/1/respond', ['response_status' => 'accepted'])->assertNotFound();
+        $this->patchJson('/official/tasks/1/status', ['status' => 'closed'])->assertNotFound();
+        $this->assertSame(0, DB::table('official_work_tasks')->count());
+        $this->assertSame(0, DB::table('official_work_responses')->count());
     }
 
-    public function test_fallback_and_self_managed_duty(): void
+    public function test_self_managed_duty(): void
     {
-        $task = app(OfficialWorkService::class)->create($this->official, ['title'=>'Fallback','barangay_id'=>3,'priority'=>'high']);
-        $this->assertDatabaseHas('official_work_tasks', ['id'=>$task,'fallback_used'=>true]);
-        $this->assertSame(3, DB::table('official_work_responses')->where('task_id',$task)->count());
         $this->actingAs($this->official)->patch(route('official.roster.duty'), ['on_duty'=>1,'user_id'=>$this->peer->id])->assertRedirect();
         $this->assertDatabaseHas('official_work_duty', ['user_id'=>$this->official->id,'on_duty'=>true]);
         $this->assertDatabaseMissing('official_work_duty', ['user_id'=>$this->peer->id]);
-        $this->assertSame(1, OfficialWorkService::onDutyCount());
+        $this->assertSame(1, OfficialRosterService::onDutyCount());
     }
 
-    public function test_operational_alerts_are_recipient_owned_and_exclude_announcements(): void
+    public function test_retired_alert_module_cannot_modify_existing_notifications(): void
     {
-        $ids = [];
-        foreach ([[$this->official,'incident_reported'],[$this->peer,'incident_reported'],[$this->official,'announcement']] as [$user,$type]) {
-            $ids[] = DB::table('notifications')->insertGetId(['user_id'=>$user->id,'type'=>$type,'title'=>'Notice','message'=>'Test','created_at'=>now(),'updated_at'=>now()]);
+        $id = DB::table('notifications')->insertGetId(['user_id'=>$this->official->id,'type'=>'incident_reported','title'=>'Notice','message'=>'Test','created_at'=>now(),'updated_at'=>now()]);
+        foreach (['index','acknowledge','read-all','destroy','destroy-all'] as $action) {
+            $this->assertFalse(Route::has('official.alerts.'.$action));
         }
-        $this->actingAs($this->official)->patchJson(route('official.alerts.acknowledge',$ids[1]))->assertForbidden();
-        $this->patchJson(route('official.alerts.acknowledge',$ids[2]))->assertNotFound();
-        $this->patch(route('official.alerts.acknowledge',$ids[0]))->assertRedirect();
-        $this->assertDatabaseHas('notifications', ['id'=>$ids[0],'acknowledged_by'=>$this->official->id]);
-        $this->assertDatabaseHas('notifications', ['id'=>$ids[1],'is_read'=>false]);
-        $this->assertDatabaseHas('notifications', ['id'=>$ids[2],'is_read'=>false]);
+        $this->actingAs($this->official)->patchJson('/official/alerts/'.$id.'/acknowledge')->assertNotFound();
+        $this->assertDatabaseHas('notifications', ['id'=>$id,'is_read'=>false]);
     }
 }

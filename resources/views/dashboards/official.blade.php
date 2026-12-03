@@ -42,7 +42,7 @@
 
     $criticalIncidents = (int) $criticalIncidents;
 
-    $officialOnDuty = \App\Services\OfficialWorkService::onDutyCount();
+    $officialOnDuty = \App\Services\OfficialRosterService::onDutyCount();
 @endphp
 
 <section class="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-5">

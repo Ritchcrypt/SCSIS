@@ -66,9 +66,6 @@
                         Emergency Hotlines
                     </h1>
 
-                    <p class="mt-1 text-sm text-slate-600">
-                        Emergency contact numbers for immediate reference.
-                    </p>
                 </div>
             </div>
 
@@ -76,7 +73,7 @@
                 <button type="button"
                         onclick="document.getElementById('addHotlinePanel').classList.toggle('hidden')"
                         class="inline-flex w-fit rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white shadow-sm hover:bg-blue-700">
-                    + Add Hotline
+                    Add Hotline
                 </button>
             @endif
         </div>
@@ -177,9 +174,7 @@
                                 </h2>
                             </div>
 
-                            <p class="tn-hotline-number mt-7 text-3xl font-black tracking-wide">
-    {{ $hotline->hotline_number }}
-</p>
+                            @include('components.hotline-call-links', ['number' => $hotline->hotline_number, 'agency' => $hotline->agency_name])
                         </div>
 
                         @if ($canManageHotlines && $destroyRoute)

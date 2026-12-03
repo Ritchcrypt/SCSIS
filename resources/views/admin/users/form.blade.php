@@ -231,14 +231,14 @@
 
 <div class="space-y-6">
     <div class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-        <a href="{{ route('admin.users.index') }}"
-           class="inline-flex text-sm font-semibold text-blue-700 hover:text-blue-900">
-            ← Back to User Management
-        </a>
 
-        <h1 class="mt-4 text-2xl font-bold text-slate-900">
+
+        <div class="tn-module-title-row">
+    @include('components.module-back-button', ['href' => route('admin.users.index'), 'label' => 'Back to User Management'])
+    <h1 class="mt-4 text-2xl font-bold text-slate-900">
             {{ $isEdit ? 'Edit User' : 'Add User' }}
         </h1>
+</div>
 
         <p class="mt-2 text-sm text-slate-600">
             {{ $isEdit
@@ -328,7 +328,7 @@
                                accept="image/jpeg,image/png,image/webp"
                                class="block w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm shadow-sm file:mr-4 file:rounded-lg file:border-0 file:bg-blue-50 file:px-4 file:py-2 file:text-sm file:font-bold file:text-blue-700 hover:file:bg-blue-100 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100">
 
-                        <p class="mt-2 text-xs text-slate-500">JPG, PNG, WEBP · Max 5 MB</p>
+                        <p class="mt-2 text-xs text-slate-500">JPG, PNG, WEBP · Max 20 MB</p>
 
                         @error('profile_photo')
                             <p class="mt-2 text-sm font-medium text-red-600">
@@ -433,9 +433,7 @@
                             name="barangay_id"
                             required
                             class="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100">
-                        <option value="">
-                            Select barangay
-                        </option>
+                        <option value="">Barangay</option>
 
                         @foreach ($barangays as $barangay)
                             <option
@@ -753,7 +751,7 @@
                             @csrf
                             @method('PATCH')
                             <button type="submit"
-                                    class="inline-flex w-full items-center justify-center rounded-xl border border-amber-300 bg-amber-50 px-5 py-2.5 text-sm font-semibold text-amber-800 hover:bg-amber-100 sm:w-auto">
+                                    class="inline-flex w-full items-center justify-center rounded-xl border border-blue-300 bg-blue-50 px-5 py-2.5 text-sm font-semibold text-blue-800 hover:bg-blue-100 sm:w-auto">
                                 Send Password Reset Link
                             </button>
                         </form>

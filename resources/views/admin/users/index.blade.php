@@ -27,7 +27,7 @@
 
             <a href="{{ route('admin.users.create') }}"
                class="inline-flex items-center justify-center rounded-xl bg-blue-950 px-5 py-3 text-sm font-semibold text-white shadow-sm hover:bg-blue-900">
-                + Add User
+                Add User
             </a>
         </div>
     </div>

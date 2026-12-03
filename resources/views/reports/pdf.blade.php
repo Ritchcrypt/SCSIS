@@ -164,7 +164,7 @@
             <p class="header-title">Barangay Operations Report</p>
 
             <div class="header-subtitle">
-                TabangNow - Dao, Capiz 
+                TabangNow - Dao, Capiz
             </div>
 
             <table class="meta-table">
@@ -250,7 +250,7 @@
                                 <td>{{ $record['title'] ?? '—' }}</td>
                                 <td>{{ $record['type'] ?? '—' }}</td>
                                 <td>{{ $record['severity'] ?? '—' }}</td>
-                                <td>{{ $record['barangay'] ?? '—' }}</td>
+                                <td>{{ \App\Support\WebsiteLocationLabel::display($record['barangay'] ?? '—') }}</td>
                                 <td>{{ $record['status'] ?? '—' }}</td>
                                 <td>{{ $record['datetime'] ?? '—' }}</td>
                             </tr>

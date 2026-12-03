@@ -119,59 +119,21 @@ class OperationalActivityLogTest extends TestCase
         );
     }
 
-    public function test_closing_an_official_task_is_logged(): void
+    public function test_official_duty_update_is_logged(): void
     {
-        /** @var User $official */
         $official = $this->activeUser('official');
-
-        $task = DB::table('official_work_tasks')->insertGetId([
-            'created_by' => $official->id,
-            'title' => 'Test response task',
-            'description' => null,
-            'location' => null,
-            'task_datetime' => now(),
-            'due_at' => null,
-            'priority' => 'normal',
-            'status' => 'open',
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
-
-        $response = $this
-            ->actingAs($official)
-            ->patch(
-                route(
-                    'official.tasks.status',
-                    $task
-                ),
-                ['status' => 'closed']
-            );
-
-        $response->assertRedirect();
-        $response->assertSessionHasNoErrors();
+        $this->actingAs($official)->patch(route('official.roster.duty'), [
+            'on_duty' => 1,
+        ])->assertRedirect()->assertSessionHasNoErrors();
 
         $this->assertDatabaseHas('activity_logs', [
             'actor_id' => $official->id,
-            'event' => 'official_task.status_updated',
-            'category' => 'official_task',
+            'event' => 'official_roster.duty_updated',
+            'category' => 'official_roster',
         ]);
-
-        $this->assertDatabaseHas('official_work_tasks', ['id' => $task, 'status' => 'closed']);
-
-        $log = ActivityLog::query()
-            ->where('event', 'official_task.status_updated')
-            ->latest('id')
-            ->firstOrFail();
-
-        $this->assertSame(
-            'open',
-            $log->metadata['previous_status']
-        );
-
-        $this->assertSame(
-            'closed',
-            $log->metadata['new_status']
-        );
+        $this->assertDatabaseHas('official_work_duty', [
+            'user_id' => $official->id, 'on_duty' => true,
+        ]);
     }
 
     public function test_emergency_hotline_deletion_is_logged(): void
@@ -224,55 +186,16 @@ class OperationalActivityLogTest extends TestCase
         );
     }
 
-    public function test_official_alert_acknowledgement_is_logged(): void
+    public function test_retired_alert_acknowledgement_does_not_write_activity_or_notification(): void
     {
-        /** @var User $official */
         $official = $this->activeUser('official');
-
         $notification = UserNotification::query()->create([
-            'user_id' => $official->id,
-            'type' => 'dispatch',
-            'source_id' => 1001,
-            'title' => 'Dispatch alert',
-            'message' => 'Operational test alert',
-            'is_read' => false,
-            'read_at' => null,
-            'acknowledged_by' => null,
-            'acknowledged_at' => null,
+            'user_id' => $official->id, 'type' => 'dispatch', 'source_id' => 1001,
+            'title' => 'Dispatch alert', 'message' => 'Operational test alert', 'is_read' => false,
         ]);
-
-        $response = $this
-            ->actingAs($official)
-            ->patch(
-                route(
-                    'official.alerts.acknowledge',
-                    $notification
-                )
-            );
-
-        $response->assertRedirect();
-        $response->assertSessionHasNoErrors();
-
-        $this->assertDatabaseHas('activity_logs', [
-            'actor_id' => $official->id,
-            'event' => 'official_alert.acknowledged',
-            'category' => 'official_alert',
-        ]);
-
-        $log = ActivityLog::query()
-            ->where('event', 'official_alert.acknowledged')
-            ->latest('id')
-            ->firstOrFail();
-
-        $this->assertSame(
-            $notification->id,
-            $log->metadata['notification_id']
-        );
-
-        $this->assertSame(
-            'dispatch',
-            $log->metadata['notification_type']
-        );
+        $this->actingAs($official)->patchJson('/official/alerts/'.$notification->id.'/acknowledge')->assertNotFound();
+        $this->assertDatabaseHas('notifications', ['id'=>$notification->id,'is_read'=>false]);
+        $this->assertDatabaseMissing('activity_logs', ['actor_id'=>$official->id,'event'=>'official_alert.acknowledged']);
     }
 
     private function activeUser(string $role): User

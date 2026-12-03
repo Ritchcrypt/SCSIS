@@ -115,9 +115,7 @@ class ProfileController extends Controller
                 'nullable',
                 'image',
                 'mimes:jpg,jpeg,png,webp',
-                new SecureUploadedFile(
-                    'profile_photo'
-                ),
+                new SecureUploadedFile('profile_photo', website: true),
             ],
         ]);
 

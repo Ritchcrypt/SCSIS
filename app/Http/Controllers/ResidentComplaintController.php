@@ -140,9 +140,7 @@ class ResidentComplaintController extends Controller
                 'nullable',
                 'image',
                 'mimes:jpg,jpeg,png,webp',
-                new SecureUploadedFile(
-                    'complaint_evidence'
-                ),
+                new SecureUploadedFile('complaint_evidence', website: true),
             ],
         ], [
             'complainant_name.required' =>
@@ -161,7 +159,7 @@ class ResidentComplaintController extends Controller
                 'The supporting picture must be JPG, JPEG, PNG, or WEBP.',
 
             'evidence.max' =>
-                'The supporting picture must not exceed 10MB.',
+                'The supporting picture must not exceed 20 MB.',
         ]);
 
         $evidencePath = null;
@@ -356,9 +354,7 @@ class ResidentComplaintController extends Controller
                 'required',
                 'image',
                 'mimes:jpg,jpeg,png,webp',
-                new SecureUploadedFile(
-                    'complaint_proof'
-                ),
+                new SecureUploadedFile('complaint_proof', website: true),
             ],
             'proof_note' => [
                 'nullable',
@@ -376,7 +372,7 @@ class ResidentComplaintController extends Controller
                 'The proof picture must be JPG, JPEG, PNG, or WEBP.',
 
             'proof_picture.max' =>
-                'The proof picture must not exceed 10MB.',
+                'The proof picture must not exceed 20 MB.',
         ]);
 
         $proofPath = null;

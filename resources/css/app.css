@@ -2377,3 +2377,32 @@ html[data-theme='dark'] main .grid > a.bg-orange-50 .text-orange-900 {
 ) :where(*) {
     cursor: default !important;
 }
+
+/* TN_FILE_PICKER_V32 — native file controls, all website roles and themes. */
+@media screen {
+    html body input[type="file"]::file-selector-button {
+        box-sizing: border-box;
+        display: inline-block;
+        margin-inline-end: 0.75rem !important;
+        padding: 0.55rem 0.85rem !important;
+        border: 1px solid var(--tn-accent, #2563eb) !important;
+        border-radius: 0.6rem !important;
+        background-color: var(--tn-accent, #2563eb) !important;
+        color: var(--tn-accent-foreground, #fff) !important;
+        font: inherit;
+        font-weight: 650 !important;
+        cursor: pointer;
+    }
+    html body input[type="file"]:not(:disabled)::file-selector-button:hover {
+        background-color: var(--tn-accent-hover, #1d4ed8) !important;
+        border-color: var(--tn-accent-hover, #1d4ed8) !important;
+    }
+    html body input[type="file"]:focus-visible {
+        outline: 2px solid var(--tn-accent, #2563eb) !important;
+        outline-offset: 2px;
+    }
+    html body input[type="file"]:disabled::file-selector-button {
+        opacity: 0.6;
+        cursor: not-allowed;
+    }
+}

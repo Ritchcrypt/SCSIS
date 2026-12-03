@@ -330,6 +330,8 @@ Route::middleware(['auth', 'active.user', 'role:admin'])
         Route::post('/announcements', [AnnouncementController::class, 'store'])
             ->name('announcements.store');
 
+        Route::post('/announcements/presets', [AnnouncementController::class, 'managePresets'])->middleware('throttle:30,1')->name('announcements.presets.manage');
+
         Route::get('/announcements/{announcement}/edit', [AnnouncementController::class, 'edit'])
             ->name('announcements.edit');
 
@@ -360,6 +362,9 @@ Route::middleware(['auth', 'active.user', 'role:admin'])
         Route::match(['post', 'patch'], '/incidents/{incident}/escalate', [IncidentController::class, 'escalate'])
             ->name('incidents.escalate');
 
+        Route::post('/incidents/{incident}/escalation-agencies', [IncidentController::class, 'updateEscalationAgencies'])
+            ->name('incidents.agencies.update');
+
         Route::post('/incidents/{incident}/messages', [IncidentController::class, 'storeMessage'])
             ->name('incidents.messages.store');
 
@@ -385,20 +390,9 @@ Route::middleware(['auth', 'active.user', 'role:official,dao'])
         Route::post('/reports/live/pdf', [ReportController::class, 'exportLivePdf'])->middleware('throttle:20,1')->name('reports.live.pdf');
 
         // Website-only operational modules. Legacy mobile API routes are unchanged.
-        Route::controller(\App\Http\Controllers\OfficialAlertController::class)->prefix('alerts')->name('alerts.')->group(function () {
-            Route::get('/', 'index')->name('index');
-            Route::patch('/read-all', 'markAllRead')->name('read-all');
-            Route::delete('/delete-all', 'destroyAll')->name('destroy-all');
-            Route::patch('/{notification}/acknowledge', 'acknowledge')->name('acknowledge');
-            Route::delete('/{notification}', 'destroy')->name('destroy');
-        });
         Route::controller(\App\Http\Controllers\OfficialOperationsController::class)->group(function () {
             Route::get('/roster', 'roster')->name('roster.index');
             Route::patch('/roster/duty', 'duty')->middleware('throttle:20,1')->name('roster.duty');
-            Route::get('/tasks', 'index')->name('tasks.index');
-            Route::post('/tasks', 'store')->middleware('throttle:20,1')->name('tasks.store');
-            Route::patch('/tasks/{task}/respond', 'respond')->whereNumber('task')->name('tasks.respond');
-            Route::patch('/tasks/{task}/status', 'status')->whereNumber('task')->name('tasks.status');
         });
 
         Route::get('/resident-complaints', [ResidentComplaintController::class, 'index'])
@@ -470,6 +464,9 @@ Route::middleware(['auth', 'active.user', 'role:official,dao'])
 
         Route::match(['post', 'patch'], '/incidents/{incident}/escalate', [IncidentController::class, 'escalate'])
             ->name('incidents.escalate');
+
+        Route::post('/incidents/{incident}/escalation-agencies', [IncidentController::class, 'updateEscalationAgencies'])
+            ->name('incidents.agencies.update');
 
         Route::post('/incidents/{incident}/messages', [IncidentController::class, 'storeMessage'])
             ->name('incidents.messages.store');

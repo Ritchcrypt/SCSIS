@@ -17,15 +17,18 @@ class DaoWeatherService
     private const LIVE_CACHE_KEY = 'dao_weather_feed_live';
     private const LAST_GOOD_CACHE_KEY = 'dao_weather_feed_last_good';
 
-    public function current(): array
+    public function current(bool $website = false): array
     {
         if (strtolower((string) env('WEATHER_FEED_MODE', 'fake')) !== 'live') {
             return $this->fakeDevelopmentWeather();
         }
 
         try {
-            return Cache::remember(self::LIVE_CACHE_KEY, now()->addMinutes(30), function () {
-                $weather = $this->fetchLiveWeather();
+            if ($website && Cache::get('dao_weather_website_retry_after') && ! Cache::has(self::LIVE_CACHE_KEY)) {
+                return $this->cachedOrUnavailable();
+            }
+            return Cache::remember(self::LIVE_CACHE_KEY, now()->addMinutes(30), function () use ($website) {
+                $weather = $this->fetchLiveWeather($website);
 
                 Cache::put(self::LAST_GOOD_CACHE_KEY, $weather, now()->addDays(3));
 
@@ -36,17 +39,22 @@ class DaoWeatherService
                 'message' => $exception->getMessage(),
             ]);
 
-            $cachedWeather = Cache::get(self::LAST_GOOD_CACHE_KEY);
-
-            if (is_array($cachedWeather)) {
-                $cachedWeather['is_cached'] = true;
-                $cachedWeather['status_message'] = 'Using last available weather data.';
-
-                return $cachedWeather;
+            if ($website) {
+                try { Cache::put('dao_weather_website_retry_after', true, now()->addMinute()); } catch (\Throwable) {}
             }
-
-            return $this->fallbackWeather();
+            return $this->cachedOrUnavailable();
         }
+    }
+
+    private function cachedOrUnavailable(): array
+    {
+        $cachedWeather = Cache::get(self::LAST_GOOD_CACHE_KEY);
+        if (is_array($cachedWeather)) {
+            $cachedWeather['is_cached'] = true;
+            $cachedWeather['status_message'] = 'Using last available weather data.';
+            return $cachedWeather;
+        }
+        return $this->fallbackWeather();
     }
 
     private function fakeDevelopmentWeather(): array
@@ -74,10 +82,10 @@ class DaoWeatherService
         ];
     }
 
-    private function fetchLiveWeather(): array
+    private function fetchLiveWeather(bool $website = false): array
     {
-        $response = Http::timeout(8)
-            ->retry(2, 300)
+        $response = Http::connectTimeout($website ? 1 : 8)->timeout($website ? 2 : 8)
+            ->retry($website ? 1 : 2, 300)
             ->get('https://api.open-meteo.com/v1/forecast', [
                 'latitude' => self::LATITUDE,
                 'longitude' => self::LONGITUDE,

@@ -20,7 +20,6 @@
 </table>
 @if(!str_starts_with($record['record_key'],'duty:'))<p><strong>Description / details</strong></p><div class="description">{{ $record['preview_description'] ?? '—' }}</div>@endif
 @if(!empty($record['attachments']))<h2>Attachment records ({{ count($record['attachments']) }})</h2>@foreach($record['attachments'] as $attachment)<p>{{ $attachment['name'] }}@if($attachment['size'] !== '—') · {{ $attachment['size'] }}@endif</p>@endforeach @endif
-@if(!empty($record['response_tasks']))<h2>Official response tasks</h2>@foreach($record['response_tasks'] as $task)<p><strong>{{ $task['title'] }}</strong> — {{ $task['status'] }} · {{ $task['created_at'] }}</p>@foreach($task['responses'] as $response)<p>{{ $response['responder_name'] }} · {{ $response['response_status'] }} · {{ $response['responded_at'] }} @if($response['response_note'] !== '—') — {{ $response['response_note'] }} @endif</p>@endforeach @endforeach @endif
 </div></div>
 @endforeach
 </body></html>

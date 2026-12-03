@@ -1,5 +1,5 @@
 @php
-    $feed = $feed ?? app(\App\Services\WeatherDisasterFeedService::class)->feed();
+    $feed = $feed ?? app(\App\Services\WeatherDisasterFeedService::class)->feed(true);
 
     $weather = $feed['weather'] ?? [];
     $advisories = collect($feed['advisories'] ?? []);

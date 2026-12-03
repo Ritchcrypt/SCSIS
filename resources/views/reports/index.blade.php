@@ -316,7 +316,7 @@
                                 </td>
 
                                 <td class="px-3 py-3 text-center text-slate-900">
-                                    {{ $record['barangay'] ?? '—' }}
+                                    {{ \App\Support\WebsiteLocationLabel::display($record['barangay'] ?? '—') }}
                                 </td>
 
                                 <td class="px-3 py-3 text-center text-slate-900">
@@ -969,9 +969,6 @@ setReportPreviewText('reportPreviewReportedAt', record.preview_reported_at || re
                     Incident Report
                 </h2>
 
-                <p class="mt-1 text-sm leading-6 text-slate-500">
-                    Generate a separate PDF report for one selected incident only.
-                </p>
             </div>
 
             <button type="button"
@@ -1066,9 +1063,6 @@ setReportPreviewText('reportPreviewReportedAt', record.preview_reported_at || re
                     Resident Feedback Report
                 </h2>
 
-                <p class="mt-1 text-sm leading-6 text-slate-500">
-                    Generate a separate PDF report for one selected resident feedback only.
-                </p>
             </div>
 
             <button type="button"
@@ -1163,9 +1157,6 @@ setReportPreviewText('reportPreviewReportedAt', record.preview_reported_at || re
                     SOS / Distress Signal Report
                 </h2>
 
-                <p class="mt-1 text-sm leading-6 text-slate-500">
-                    Generate a structured A4 PDF for one selected SOS / Distress Signal record.
-                </p>
             </div>
 
             <button type="button"

@@ -88,15 +88,15 @@ class DashboardWelcomeImageController extends Controller
 
         $request->validate([
             'welcome_image' => [
-                'required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120',
+                'required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:'.SecureUploadedFile::WEBSITE_MAX_KILOBYTES,
                 'dimensions:max_width=4096,max_height=4096',
-                new SecureUploadedFile('profile_photo'),
+                new SecureUploadedFile('profile_photo', website: true),
             ],
         ], [
             'welcome_image.required' => 'Choose an image first.',
             'welcome_image.image' => 'Choose a valid image.',
             'welcome_image.mimes' => 'Only JPG, PNG, and WebP images are allowed.',
-            'welcome_image.max' => 'The image must not exceed 5 MB.',
+            'welcome_image.max' => 'The image must not exceed 20 MB.',
             'welcome_image.dimensions' => 'The maximum image dimensions are 4096 by 4096 pixels.',
         ]);
 

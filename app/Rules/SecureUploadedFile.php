@@ -9,6 +9,7 @@ use Illuminate\Support\Str;
 
 class SecureUploadedFile implements ValidationRule
 {
+    public const WEBSITE_MAX_KILOBYTES = 20480;
     private const MIME_EXTENSIONS = [
         'image/jpeg' => [
             'jpg',
@@ -48,7 +49,8 @@ class SecureUploadedFile implements ValidationRule
     ];
 
     public function __construct(
-        private readonly string $policy
+        private readonly string $policy,
+        private readonly bool $website = false
     ) {
     }
 
@@ -95,7 +97,7 @@ class SecureUploadedFile implements ValidationRule
         $size = $value->getSize();
         $maxKilobytes = max(
             1,
-            (int) ($configuration['max_kilobytes'] ?? 1)
+            $this->website ? self::WEBSITE_MAX_KILOBYTES : (int) ($configuration['max_kilobytes'] ?? 1)
         );
 
         if (
@@ -104,7 +106,9 @@ class SecureUploadedFile implements ValidationRule
             || $size > ($maxKilobytes * 1024)
         ) {
             $fail(
-                "The :attribute must not exceed {$maxKilobytes} KB."
+                $this->website
+                    ? 'The :attribute must not exceed 20 MB.'
+                    : "The :attribute must not exceed {$maxKilobytes} KB."
             );
 
             return;

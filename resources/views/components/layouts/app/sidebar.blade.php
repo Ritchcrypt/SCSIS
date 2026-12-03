@@ -201,5 +201,6 @@
     {{ $slot }}
 
     @fluxScripts
+    @include('components.website-action-labels')
 </body>
 </html>

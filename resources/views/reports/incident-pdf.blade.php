@@ -182,15 +182,7 @@
 
             <tr>
                 <td class="label">Location</td>
-                <td>{{ $incidentReport['location_name'] }}</td>
-            </tr>
-
-            <tr>
-                <td class="label">GPS Coordinates</td>
-                <td>
-                    {{ $incidentReport['latitude'] }},
-                    {{ $incidentReport['longitude'] }}
-                </td>
+                <td>{{ \App\Support\WebsiteLocationLabel::display($incidentReport['location_name']) }}</td>
             </tr>
         </table>
     </div>
@@ -250,60 +242,6 @@
         @endif
     </div>
 
-    <div class="section">
-        <div class="section-title">Response Task Records (Official and Legacy)</div>
-
-        @if ($tanodTaskRecords->count())
-            @foreach ($tanodTaskRecords as $task)
-                <table style="margin-bottom: 10px;">
-                    <tr>
-                        <td class="label">Task</td>
-                        <td>{{ $task['title'] }}</td>
-                    </tr>
-
-                    <tr>
-                        <td class="label">Status</td>
-                        <td>{{ $task['status'] }}</td>
-                    </tr>
-
-                    <tr>
-                        <td class="label">Created At</td>
-                        <td>{{ $task['created_at'] }}</td>
-                    </tr>
-                </table>
-
-                @if ($task['responses']->count())
-                    <table style="margin-bottom: 14px;">
-                        <thead>
-                            <tr>
-                                <th>Responder</th>
-                                <th>Status</th>
-                                <th>Note</th>
-                                <th>Responded At</th>
-                            </tr>
-                        </thead>
-
-                        <tbody>
-                            @foreach ($task['responses'] as $response)
-                                <tr>
-                                    <td>{{ $response['responder_name'] }}</td>
-                                    <td>{{ $response['response_status'] }}</td>
-                                    <td>{{ $response['response_note'] }}</td>
-                                    <td>{{ $response['responded_at'] }}</td>
-                                </tr>
-                            @endforeach
-                        </tbody>
-                    </table>
-                @endif
-            @endforeach
-        @else
-            <table>
-                <tr>
-                    <td class="muted">No response task records found for this incident.</td>
-                </tr>
-            </table>
-        @endif
-    </div>
 
     <div class="footer">
         This report is generated from TabangNow system records. It contains only the selected incident and its directly related records.

@@ -165,6 +165,27 @@ class IncidentInitialStatusRegressionTest extends TestCase
         );
     }
 
+    public function test_website_incident_saves_pinned_location_without_manual_landmark(): void
+    {
+        $this->seed(FoundationSeeder::class);
+        $admin = $this->activeAdmin();
+        $payload = $this->incidentPayload('Generated map location');
+        unset($payload['location_address']);
+        $payload['incident_description'] = 'Website pinned location regression.';
+        $barangay = DB::table('barangays')->where('id', $payload['barangay_id'])->value('barangay_name');
+
+        $this->actingAs($admin)->post(route('admin.incidents.store'), $payload)
+            ->assertRedirect()->assertSessionHasNoErrors();
+
+        $incident = Incident::query()->where('incident_description', $payload['incident_description'])->firstOrFail();
+        $this->assertSame((int) $payload['barangay_id'], (int) $incident->barangay_id);
+        $this->assertSame(sprintf('%s, Dao, Capiz', $barangay), $incident->location);
+
+        unset($payload['latitude']);
+        $this->actingAs($admin)->post(route('admin.incidents.store'), $payload)
+            ->assertSessionHasErrors('latitude');
+    }
+
     private function activeAdmin(): User
     {
         return User::factory()->create([

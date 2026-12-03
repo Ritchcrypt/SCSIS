@@ -472,7 +472,7 @@ class IncidentController extends Controller
                 'exists:barangays,id',
             ],
             'priority' => [
-                'required',
+                'nullable',
                 Rule::in(
                     array_keys(self::SEVERITY_OPTIONS)
                 ),
@@ -517,6 +517,10 @@ class IncidentController extends Controller
             'location_address.required' =>
                 'Please provide the incident location or landmark.',
         ]);
+
+        // Legacy mobile clients may send a proposed priority. Only DERU assesses severity.
+        $validated['_severity_assessed'] = $user->isAdmin() && ! empty($validated['priority']);
+        $validated['priority'] = $validated['_severity_assessed'] ? $validated['priority'] : 'low';
 
         $initialStatus = Status::query()
             ->active()
@@ -637,8 +641,16 @@ class IncidentController extends Controller
                 }
 
                 if (Schema::hasColumn('incidents', 'priority')) {
-                    $incident->priority =
-                        $validated['priority'];
+                    $incident->priority = $validated['priority'];
+                }
+                if (Schema::hasColumn('incidents', 'severity_needs_assessment')) {
+                    $incident->severity_needs_assessment = ! $validated['_severity_assessed'];
+                }
+                if (Schema::hasColumn('incidents', 'severity_assessed_by')) {
+                    $incident->severity_assessed_by = $validated['_severity_assessed'] ? $request->user()->id : null;
+                }
+                if (Schema::hasColumn('incidents', 'severity_assessed_at')) {
+                    $incident->severity_assessed_at = $validated['_severity_assessed'] ? now() : null;
                 }
 
                 if (
@@ -1882,7 +1894,7 @@ class IncidentController extends Controller
 
         if (Schema::hasColumn('incidents', 'map_severity')) {
             $incidentUpdates['map_severity'] =
-                $validated['priority'];
+                ! empty($validated['_severity_assessed']) ? $validated['priority'] : null;
         }
 
         if ($incidentUpdates !== []) {

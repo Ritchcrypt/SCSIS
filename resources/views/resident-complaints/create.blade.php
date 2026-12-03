@@ -3,10 +3,11 @@
 @section('content')
     <div class="mx-auto max-w-3xl space-y-6">
         <div>
-            <h1 class="text-2xl font-black text-slate-900">Send Resident Feedback</h1>
-            <p class="mt-1 text-sm text-slate-600">
-                Share feedback about TabangNow, barangay services, staff response and actions, community concerns, or suggestions.
-            </p>
+
+            <div class="tn-module-title-row">
+    @include('components.module-back-button', ['href' => route('resident.resident-complaints.index'), 'label' => 'Back to Resident Feedback'])
+    <h1 class="text-2xl font-black text-slate-900">Send Resident Feedback</h1>
+</div>
         </div>
 
         @if ($errors->any())
@@ -61,7 +62,7 @@
                             name="feedback_category"
                             required
                             class="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100">
-                        <option value="">Select a category</option>
+                        <option value="">Category</option>
                         <option value="system_experience" @selected(old('feedback_category') === 'system_experience')>TabangNow System Experience</option>
                         <option value="staff_response" @selected(old('feedback_category') === 'staff_response')>Staff Response & Action</option>
                         <option value="barangay_service" @selected(old('feedback_category') === 'barangay_service')>Barangay Service</option>
@@ -79,7 +80,7 @@
                             name="feedback_type"
                             required
                             class="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100">
-                        <option value="">Select a type</option>
+                        <option value="">Type</option>
                         <option value="concern" @selected(old('feedback_type') === 'concern')>Concern</option>
                         <option value="complaint" @selected(old('feedback_type') === 'complaint')>Complaint</option>
                         <option value="suggestion" @selected(old('feedback_type') === 'suggestion')>Suggestion</option>
@@ -157,7 +158,7 @@
                        accept="image/jpeg,image/jpg,image/png,image/webp"
                        class="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm file:mr-4 file:rounded-lg file:border-0 file:bg-blue-50 file:px-4 file:py-2 file:text-sm file:font-bold file:text-blue-700 hover:file:bg-blue-100">
                 <p class="mt-2 text-xs text-slate-500">
-                    Optional. Accepted: JPG, JPEG, PNG, WEBP.
+                    Optional. Accepted: JPG, JPEG, PNG, WEBP. Max 20 MB.
                 </p>
                 @error('evidence')
                     <p class="mt-2 text-xs font-semibold text-red-600">{{ $message }}</p>

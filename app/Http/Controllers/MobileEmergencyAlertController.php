@@ -29,7 +29,7 @@ class MobileEmergencyAlertController extends Controller
 
     public function show(Request $request, MobileEmergencyAlert $emergencyAlert): View
     {
-        $this->authorizeResponder($request);
+        $actor = $this->authorizeResponder($request);
 
         $emergencyAlert->load([
             'user',
@@ -39,6 +39,8 @@ class MobileEmergencyAlertController extends Controller
 
         return view('emergency-alerts.show', [
             'alert' => $emergencyAlert,
+            'rosterOnDuty' => \App\Services\OfficialRosterService::onDutyCount(),
+            'responderOnDuty' => (bool) app(\App\Services\OfficialRosterService::class)->dutyMap([$actor->id])->get($actor->id, false),
         ]);
     }
 

@@ -3,6 +3,7 @@
 @section('title', 'Incidents | DaoSystem')
 
 @section('content')
+@include('components.incident-controls')
 @php
     $authUser = auth()->user();
     $role = $authUser?->role ?? 'admin';
@@ -56,15 +57,11 @@
             <div>
                 <h1 class="text-2xl font-bold text-slate-900">Incidents</h1>
 
-                <p class="mt-2 text-sm text-slate-600">
-                    Review, filter, and monitor reported community safety incidents in Dao, Capiz.
-                </p>
             </div>
 
             @if ($canCreateIncident)
                 <a href="{{ route($createRoute) }}"
                    class="inline-flex items-center justify-center rounded-xl bg-blue-700 px-5 py-3 text-sm font-semibold text-white shadow-sm hover:bg-blue-800">
-                    <span class="mr-2">+</span>
                     Report Incident
                 </a>
             @endif
@@ -85,10 +82,10 @@
 
     <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <form method="GET" action="{{ Route::has($indexRoute) ? route($indexRoute) : '#' }}">
-            <div class="grid gap-4 lg:grid-cols-[2fr_1fr_1fr_auto_auto]">
+            <div class="grid items-end gap-4 lg:grid-cols-[2fr_1fr_1fr_auto_auto]">
                 <div>
                     <label for="search" class="mb-2 block text-sm font-semibold text-slate-700">
-                        Search
+                        Search incident reports
                     </label>
 
                     <input id="search"
@@ -133,7 +130,10 @@
                     <select id="severity"
                             name="severity"
                             class="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100">
-                        <option value="all">All Severity</option>
+                        <option value="all">All Severities</option>
+                        @if (\Illuminate\Support\Facades\Schema::hasColumn('incidents', 'severity_needs_assessment'))
+                            <option value="pending_assessment" @selected(($filters['severity'] ?? 'all') === 'pending_assessment')>Pending Assessment</option>
+                        @endif
 
                         @foreach ($severityOptions as $value => $label)
                             <option value="{{ $value }}"
@@ -168,9 +168,6 @@
                     Incident Reports
                 </h2>
 
-                <p class="mt-1 text-sm text-slate-500">
-                    Latest incident reports based on your access level.
-                </p>
             </div>
 
             <div class="flex items-center gap-2">
@@ -329,7 +326,7 @@
                                 </p>
 
                                 <p class="mt-1 max-w-xs text-sm text-slate-500">
-                                    {{ \Illuminate\Support\Str::limit($locationText, 60) }}
+                                    {{ \Illuminate\Support\Str::limit(\App\Support\WebsiteLocationLabel::display($locationText), 60) }}
                                 </p>
                             </td>
 
@@ -405,9 +402,6 @@
                                     No incidents found.
                                 </p>
 
-                                <p class="mt-1 text-sm text-slate-500">
-                                    Try changing the filters or submit a new incident report.
-                                </p>
                             </td>
                         </tr>
                     @endforelse

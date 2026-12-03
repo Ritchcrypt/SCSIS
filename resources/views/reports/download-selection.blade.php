@@ -51,14 +51,14 @@
 <div class="space-y-5">
     <div class="flex flex-wrap items-start justify-between gap-4">
         <div>
-            <a href="{{ $backUrl }}"
-               class="inline-flex items-center gap-2 text-sm font-semibold text-slate-600 hover:text-slate-900">
-                ← Back to Reports
-            </a>
 
-            <h1 class="mt-3 text-2xl font-bold text-slate-900">
+
+            <div class="tn-module-title-row">
+    @include('components.module-back-button', ['href' => $backUrl, 'label' => 'Back to Reports'])
+    <h1 class="mt-3 text-2xl font-bold text-slate-900">
                 {{ $selectedMetricLabel }} PDF
             </h1>
+</div>
 
             <p class="mt-1 text-sm text-slate-500">
                 {{ $periodLabel }} · {{ number_format(count($records ?? [])) }} matching record{{ count($records ?? []) === 1 ? '' : 's' }}
@@ -91,9 +91,6 @@
             Filter Total Incident Records
         </h2>
 
-        <p class="mt-1 text-xs leading-5 text-slate-600">
-            Search or narrow Total Incidents by severity, location, or status before selecting records for PDF.
-        </p>
     </div>
 
     <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
@@ -323,7 +320,7 @@
                             </td>
 
                             <td class="px-4 py-3 align-top text-slate-600">
-                                {{ $record['barangay'] ?? '—' }}
+                                {{ \App\Support\WebsiteLocationLabel::display($record['barangay'] ?? '—') }}
                             </td>
 
                             <td class="px-4 py-3 align-top text-slate-600">

@@ -41,7 +41,7 @@
             </h1>
 
             <p class="mt-1 text-sm text-slate-500">
-                Incident pins use responder-assessed severity. Reports awaiting assessment remain visible as neutral gray pins.
+                Incident pins use DERU-assessed severity. Reports awaiting assessment remain visible as neutral gray pins.
             </p>
         </div>
 
@@ -64,9 +64,6 @@
                     Incident Map View
                 </h2>
 
-                <p class="text-sm text-slate-500">
-                    Move, zoom, and click pins to inspect incident records.
-                </p>
             </div>
 
         </div>
@@ -126,12 +123,21 @@
         scrollWheelZoom: true,
     }).setView([mapCenter.latitude, mapCenter.longitude], mapCenter.zoom);
 
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    const tnStreetLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
         attribution: '&copy; OpenStreetMap contributors'
     }).addTo(map);
+    const tnSatelliteLayer = L.tileLayer('https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom: 19,
+        maxNativeZoom: 18,
+        attribution: 'Imagery &copy; Esri, Vantor, Earthstar Geographics and the GIS User Community'
+    });
+    L.control.layers({'Street map': tnStreetLayer, 'Satellite': tnSatelliteLayer}, {}, {position: 'topright', collapsed: false}).addTo(map);
+    @include('components.dao-boundary-overlay', ['tnBoundaryMap' => 'map'])
 
     const pinLayer = L.layerGroup().addTo(map);
+    const tnFocusIncident = new URLSearchParams(window.location.search).get('incident');
+    let tnFocusedMarker = null;
 
     function escapeHtml(value) {
         return String(value ?? '')
@@ -181,6 +187,7 @@
 
     function renderPins() {
         pinLayer.clearLayers();
+        tnFocusedMarker = null;
 
         mapIncidents.forEach(function (incident) {
             const marker = L.marker([incident.latitude, incident.longitude], {
@@ -189,6 +196,7 @@
 
             marker.bindPopup(popupTemplate(incident));
             marker.addTo(pinLayer);
+            if (tnFocusIncident !== null && String(incident.id) === tnFocusIncident) tnFocusedMarker = marker;
         });
     }
 
@@ -208,7 +216,12 @@
     }
 
     renderPins();
-    fitMapToIncidents();
+    if (tnFocusedMarker) {
+        map.setView(tnFocusedMarker.getLatLng(), 16);
+        tnFocusedMarker.openPopup();
+    } else {
+        fitMapToIncidents();
+    }
 
     if (mapIncidents.length === 0) {
         L.popup()

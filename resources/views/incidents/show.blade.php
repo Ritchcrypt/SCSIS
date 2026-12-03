@@ -3,6 +3,7 @@
 @section('title', 'Incident Details | DaoSystem')
 
 @section('content')
+@include('components.incident-controls')
 <link rel="stylesheet"
       href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 
@@ -40,6 +41,7 @@
         $role = strtolower((string) $rawRole);
     }
 
+    if ($role === 'dao') { $role = 'official'; }
     $allowedRoles = ['admin', 'official', 'resident'];
     $routePrefix = in_array($role, $allowedRoles, true) ? $role . '.' : 'admin.';
 
@@ -196,8 +198,11 @@ $barangayMapSearch = $locationAddress !== 'No exact location provided'
     ? $locationAddress
     : ($barangayName !== '—' ? $barangayName : $incidentTitle);
 
-$barangayMapUrl = Route::has('admin.map.index')
-    ? route('admin.map.index', ['search' => $barangayMapSearch])
+$tnMapUser = auth()->user();
+$tnMapRoute = $tnMapUser?->isAdmin() ? 'admin.map.index'
+    : ($tnMapUser?->isOfficial() ? 'official.map.index' : null);
+$barangayMapUrl = $tnMapRoute && \Illuminate\Support\Facades\Gate::allows('viewBarangayMap') && Route::has($tnMapRoute)
+    ? route($tnMapRoute, ['incident' => $incident->id])
     : null;
 
     $reporterName = data_get($incident, 'reporter.name')
@@ -273,21 +278,17 @@ $barangayMapUrl = Route::has('admin.map.index')
         ?? data_get($incident, 'incidentMessages')
         ?? collect();
 $canUpdateIncident = $updateStatusUrl
-    && auth()->check()
-    && in_array($role, ['admin', 'official'], true);
+    && in_array($role, ['admin', 'official', 'dao'], true)
+    && (auth()->user()?->can('update', $incident) ?? false);
 
 $canAssignResponder = in_array($role, ['admin', 'official', 'dao'], true);
-$canAssessSeverity = in_array(
-    $role,
-    ['admin', 'official', 'dao'],
-    true
-);
+$canAssessSeverity = (auth()->user()?->isAdmin() ?? false);
 
 $canEscalateIncident = $escalateUrl
-    && auth()->check()
-    && in_array($role, ['admin', 'official'], true);
+    && in_array($role, ['admin', 'official', 'dao'], true)
+    && (auth()->user()?->can('escalate', $incident) ?? false);
 
-$canOpenBarangayMap = $role === 'admin' && $barangayMapUrl;
+$canOpenBarangayMap = (bool) $barangayMapUrl;
 
 $agencyOptions = $agencyOptions ?? [
         'PNP' => 'PNP',
@@ -301,32 +302,18 @@ $agencyOptions = $agencyOptions ?? [
 @endphp
 
 <div class="space-y-6">
-    {{-- Header --}}
-    <div class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-        <div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-            <div>
-                <a href="{{ $indexUrl }}"
-                   class="inline-flex items-center text-sm font-semibold text-blue-700 transition hover:text-blue-900">
-                    ← Back to Incidents
-                </a>
-
-                <div class="mt-4">
-
-
-                    <h1 class="mt-1 text-2xl font-bold text-slate-900">
-                        {{ $incidentTitle }}
-                    </h1>
-
-                    <p class="mt-2 max-w-3xl text-sm text-slate-600">
-                        Detailed incident report information, reporter details, location, evidence, and status history.
-                    </p>
-                </div>
-            </div>
-
-        </div>
+    {{-- Compact incident header --}}
+    <div class="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+        @include('components.module-back-button', ['href' => $indexUrl, 'label' => 'Back to Incidents'])
+        <h1 class="min-w-0 break-words text-xl font-bold text-slate-900">{{ $incidentTitle }}</h1>
     </div>
 
-    {{-- Flash Messages --}}
+    @if ($errors->any())
+        <div role="alert" class="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            @foreach ($errors->all() as $message)<p>{{ $message }}</p>@endforeach
+        </div>
+    @endif
+    {{-- Flash Messages: shared popup hides matching standalone feedback after enhancement. --}}
     @if (session('success'))
         <div class="rounded-xl border border-green-200 bg-green-50 px-5 py-4 text-sm font-medium text-green-700">
             {{ session('success') }}
@@ -339,20 +326,14 @@ $agencyOptions = $agencyOptions ?? [
         </div>
     @endif
 
-    {{-- Main Grid --}}
-    <div class="grid gap-6 xl:grid-cols-3">
-        {{-- Left Content --}}
-        <div class="space-y-6 xl:col-span-2">
-            {{-- Incident Summary --}}
-            <div class="rounded-2xl border border-slate-200 bg-white shadow-sm">
+    {{-- Incident details: one summary and one integrated response/location card. --}}
+    <div class="space-y-4 tn-incident-compact">
+        <div class="tn-incident-group rounded-2xl border border-slate-200 bg-white shadow-sm">
                 <div class="border-b border-slate-200 px-6 py-4">
                     <h2 class="text-base font-bold text-slate-900">
                         Incident Summary
                     </h2>
 
-                    <p class="mt-1 text-sm text-slate-500">
-                        Core details submitted for this incident report.
-                    </p>
                 </div>
 
                 <div class="grid gap-5 p-6 sm:grid-cols-2">
@@ -410,10 +391,73 @@ $agencyOptions = $agencyOptions ?? [
                         </p>
                     </div>
                 </div>
-            </div>
+            <section>
+                <div class="border-b border-slate-200 px-6 py-4">
+                    <h2 class="text-base font-bold text-slate-900">
+                        Reporter Information
+                    </h2>
+                </div>
 
-            {{-- Description --}}
-            <div class="rounded-2xl border border-slate-200 bg-white shadow-sm">
+                <div class="space-y-5 p-6">
+                    <div>
+                        <p class="text-xs font-bold uppercase tracking-wide text-slate-500">
+                            Name
+                        </p>
+
+                        <p class="mt-1 text-sm font-semibold text-slate-900">
+                            {{ $reporterName }}
+                        </p>
+                    </div>
+
+                    <div>
+                        <p class="text-xs font-bold uppercase tracking-wide text-slate-500">
+                            Contact Number
+                        </p>
+
+                        <p class="mt-1 text-sm font-semibold text-slate-900">
+                            {{ $reporterContact }}
+                        </p>
+                    </div>
+
+                    <div>
+                        <p class="text-xs font-bold uppercase tracking-wide text-slate-500">
+                            Email
+                        </p>
+
+                        <p class="mt-1 text-sm font-semibold text-slate-900">
+                            {{ $reporterEmail ?: '—' }}
+                        </p>
+                    </div>
+                </div></section>
+            <section>
+                <div class="border-b border-slate-200 px-6 py-4">
+                    <h2 class="text-base font-bold text-slate-900">
+                        Record Info
+                    </h2>
+                </div>
+
+                <div class="space-y-5 p-6">
+                    <div>
+                        <p class="text-xs font-bold uppercase tracking-wide text-slate-500">
+                            Incident ID
+                        </p>
+
+                        <p class="mt-1 text-sm font-semibold text-slate-900">
+                            #{{ data_get($incident, 'id') }}
+                        </p>
+                    </div>
+
+                    <div>
+                        <p class="text-xs font-bold uppercase tracking-wide text-slate-500">
+                            Last Updated
+                        </p>
+
+                        <p class="mt-1 text-sm font-semibold text-slate-900">
+                            {{ $lastUpdated }}
+                        </p>
+                    </div>
+                </div></section>
+            <section>
                 <div class="border-b border-slate-200 px-6 py-4">
                     <h2 class="text-base font-bold text-slate-900">
                         Description
@@ -424,96 +468,14 @@ $agencyOptions = $agencyOptions ?? [
                     <p class="whitespace-pre-line text-sm leading-6 text-slate-700">
                         {{ $incidentDescription }}
                     </p>
-                </div>
-            </div>
-
-            {{-- Location --}}
-<div class="rounded-2xl border border-slate-200 bg-white shadow-sm">
-    <div class="border-b border-slate-200 px-6 py-4">
-        <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-            <div>
-                <h2 class="text-base font-bold text-slate-900">
-                    Location Details
-                </h2>
-
-                <p class="mt-1 text-sm text-slate-500">
-                    Barangay, exact location, and map preview.
-                </p>
-            </div>
-
-            @if ($canOpenBarangayMap)
-                <a href="{{ $barangayMapUrl }}"
-                   class="inline-flex items-center justify-center rounded-xl border border-blue-700 px-4 py-2 text-sm font-bold text-blue-700 hover:bg-blue-50">
-                    Open in Barangay Map
-                </a>
-            @endif
-        </div>
-    </div>
-
-    <div class="space-y-5 p-6">
-        <div class="grid gap-5 sm:grid-cols-2">
-            <div>
-                <p class="text-xs font-bold uppercase tracking-wide text-slate-500">
-                    Barangay
-                </p>
-
-                <p class="mt-1 text-sm font-semibold text-slate-900">
-                    {{ $barangayName }}
-                </p>
-            </div>
-
-            <div>
-                <p class="text-xs font-bold uppercase tracking-wide text-slate-500">
-                    Coordinates
-                </p>
-
-                <p class="mt-1 text-sm font-semibold text-slate-900">
-                    @if ($hasMapCoordinates)
-                        {{ $latitude }}, {{ $longitude }}
-                    @else
-                        Not provided
-                    @endif
-                </p>
-            </div>
-
-            <div class="sm:col-span-2">
-                <p class="text-xs font-bold uppercase tracking-wide text-slate-500">
-                    Exact Address / Landmark
-                </p>
-
-                <p class="mt-1 text-sm leading-6 text-slate-700">
-                    {{ $locationAddress }}
-                </p>
-            </div>
-        </div>
-
-        <div>
-            <p class="mb-3 text-sm font-semibold text-slate-700">
-                Incident Location Preview
-            </p>
-
-            <div id="incidentDetailMap"></div>
-
-            @unless ($hasMapCoordinates)
-                <p class="mt-3 rounded-xl border border-yellow-200 bg-yellow-50 px-4 py-3 text-sm font-medium text-yellow-700">
-                    No coordinates saved for this incident yet. Set its location from the Barangay Map module.
-                </p>
-            @endunless
-        </div>
-    </div>
-</div>
-
-            {{-- Evidence --}}
-            <div class="rounded-2xl border border-slate-200 bg-white shadow-sm">
+                </div></section>
+            <section>
                 <div class="border-b border-slate-200 px-6 py-4">
                     <h2 class="text-base font-bold text-slate-900">
-                        Evidence / Attachments
+                        Attachments
                     </h2>
 
-                    <p class="mt-1 text-sm text-slate-500">
-                        Uploaded photos, documents, or supporting files.
-                    </p>
-                </div>
+                    </div>
 
                 <div class="p-6">
                     @if (count($evidences))
@@ -585,7 +547,7 @@ $agencyOptions = $agencyOptions ?? [
                             </div>
 
                             <h3 class="mt-3 text-sm font-bold text-slate-900">
-                                No evidence uploaded
+                                No attachments uploaded
                             </h3>
 
                             <p class="mt-1 text-sm text-slate-500">
@@ -593,101 +555,25 @@ $agencyOptions = $agencyOptions ?? [
                             </p>
                         </div>
                     @endif
-                </div>
-            </div>
+                </div></section>
         </div>
-
-        {{-- Right Sidebar Content --}}
-        <div class="space-y-6">
-            {{-- Reporter --}}
-            <div class="rounded-2xl border border-slate-200 bg-white shadow-sm">
-                <div class="border-b border-slate-200 px-6 py-4">
-                    <h2 class="text-base font-bold text-slate-900">
-                        Reporter Information
-                    </h2>
-                </div>
-
-                <div class="space-y-5 p-6">
-                    <div>
-                        <p class="text-xs font-bold uppercase tracking-wide text-slate-500">
-                            Name
-                        </p>
-
-                        <p class="mt-1 text-sm font-semibold text-slate-900">
-                            {{ $reporterName }}
-                        </p>
-                    </div>
-
-                    <div>
-                        <p class="text-xs font-bold uppercase tracking-wide text-slate-500">
-                            Contact Number
-                        </p>
-
-                        <p class="mt-1 text-sm font-semibold text-slate-900">
-                            {{ $reporterContact }}
-                        </p>
-                    </div>
-
-                    <div>
-                        <p class="text-xs font-bold uppercase tracking-wide text-slate-500">
-                            Email
-                        </p>
-
-                        <p class="mt-1 text-sm font-semibold text-slate-900">
-                            {{ $reporterEmail ?: '—' }}
-                        </p>
-                    </div>
-                </div>
-            </div>
-
-            {{-- Record Info --}}
-            <div class="rounded-2xl border border-slate-200 bg-white shadow-sm">
-                <div class="border-b border-slate-200 px-6 py-4">
-                    <h2 class="text-base font-bold text-slate-900">
-                        Record Info
-                    </h2>
-                </div>
-
-                <div class="space-y-5 p-6">
-                    <div>
-                        <p class="text-xs font-bold uppercase tracking-wide text-slate-500">
-                            Incident ID
-                        </p>
-
-                        <p class="mt-1 text-sm font-semibold text-slate-900">
-                            #{{ data_get($incident, 'id') }}
-                        </p>
-                    </div>
-
-                    <div>
-                        <p class="text-xs font-bold uppercase tracking-wide text-slate-500">
-                            Last Updated
-                        </p>
-
-                        <p class="mt-1 text-sm font-semibold text-slate-900">
-                            {{ $lastUpdated }}
-                        </p>
-                    </div>
-                </div>
-            </div>
-
-            {{-- Status Update --}}
-@if ($canUpdateIncident)
-                <div class="rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div class="tn-incident-group rounded-2xl border border-slate-200 bg-white shadow-sm tn-incident-operations">
+            <div class="tn-incident-response-grid {{ $canUpdateIncident || $canEscalateIncident ? 'tn-incident-staff-grid' : '' }}">
+                @if ($canUpdateIncident || $canEscalateIncident)
+                    <div class="tn-incident-response-actions">
+                        @if ($canUpdateIncident)
+                            <section>
                     <div class="border-b border-slate-200 px-6 py-4">
                         <h2 class="text-base font-bold text-slate-900">
                             Update Incident
                         </h2>
 
-                        <p class="mt-1 text-sm text-slate-500">
-                            {{ $canAssignResponder
-    ? 'Change the current status, assign a responder, and add remarks.'
-    : 'Change the current status and add remarks.' }}
-                        </p>
+
                     </div>
 
-                    <form method="POST" action="{{ $updateStatusUrl }}" class="space-y-5 p-6">
+                    <form method="POST" action="{{ $updateStatusUrl }}" class="space-y-4 p-6" data-tn-once>
                         @csrf
+                        <input type="hidden" name="tn_incident_revision" value="{{ \App\Support\WebsiteIncidentActionState::revision($incident) }}">
                         @method('PATCH')
 
                         <div>
@@ -701,7 +587,11 @@ $agencyOptions = $agencyOptions ?? [
                                 required
                                 class="w-full rounded-xl border border-slate-300 px-4 py-2.5 text-sm text-slate-800 shadow-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                             >
-                                <option value="">Select Status</option>
+                                @if (strcasecmp(trim((string) $statusName), 'Escalated') === 0)
+                                    <option value="keep" selected>Keep current status</option>
+                                @else
+                                    <option value="">Status</option>
+                                @endif
 
                                 @foreach ($statuses as $status)
                                     @php
@@ -712,6 +602,7 @@ $agencyOptions = $agencyOptions ?? [
                                             ?? 'Status';
                                     @endphp
 
+                                    @continue(strcasecmp(trim((string) $statusLabel), 'Escalated') === 0)
                                     <option value="{{ $statusValue }}" @selected((string) $currentStatusId === (string) $statusValue)>
                                         {{ $statusLabel }}
                                     </option>
@@ -726,12 +617,15 @@ $agencyOptions = $agencyOptions ?? [
                         </div>
                         @if ($canAssignResponder)
                             <div>
-                                <label for="assigned_to" class="mb-2 block text-sm font-semibold text-slate-700">Response official</label>
+                                <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+                                    <label for="assigned_to" class="block text-sm font-semibold text-slate-700">Response official</label>
+                                    @if(auth()->user()->isOfficial()) <a href="{{ route('official.roster.index') }}" class="text-xs font-semibold text-blue-700 underline">Official Roster</a> @endif
+                                </div>
                                 <select id="assigned_to" name="assigned_to" class="w-full rounded-xl border border-slate-300 px-4 py-2.5 text-sm">
-                                    <option value="keep" @selected(old('assigned_to', 'keep') === 'keep')>Keep current assignment</option>
-                                    <option value="" @selected(old('assigned_to') === '')>Unassigned</option>
+                                    <option value="keep" @selected($errors->has('tn_incident_revision') || old('assigned_to', 'keep') === 'keep')>Current: {{ $incident->assignedTanod?->user?->name ?? ($incident->assigned_to ? "Official #".$incident->assigned_to : "Unassigned") }}</option>
+                                    <option value="" @selected(!$errors->has('tn_incident_revision') && old('assigned_to') === '')>Unassigned</option>
                                     @foreach ($responders as $responder)
-                                        <option value="{{ $responder->id }}" @selected((string)old('assigned_to', 'keep') === (string)$responder->id)>{{ $responder->user?->name ?? 'Official' }}</option>
+                                        <option value="{{ $responder->id }}" @selected(!$errors->has('tn_incident_revision') && (string)old('assigned_to', 'keep') === (string)$responder->id)>{{ $responder->user?->name ?? 'Official' }} — {{ ($responderDuty ?? collect())->get($responder->user_id, false) ? 'On duty' : 'Off duty' }}</option>
                                     @endforeach
                                 </select>
                                 @error('assigned_to') <p class="mt-2 text-sm text-red-600">{{ $message }}</p> @enderror
@@ -743,43 +637,20 @@ $agencyOptions = $agencyOptions ?? [
                                     Assessed Severity
                                 </label>
 
-                                <select
-                                    id="priority"
-                                    name="priority"
-                                    class="w-full rounded-xl border border-slate-300 px-4 py-2.5 text-sm text-slate-800 shadow-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-                                >
-                                    <option value="">
-                                        Leave current severity / pending assessment
-                                    </option>
-
+                                @php
+                                    $tnSavedSeverity = $incident->severity_needs_assessment ? '' : strtolower((string) $incident->priority);
+                                    $tnSavedSeverity = $tnSavedSeverity === 'medium' ? 'moderate' : $tnSavedSeverity;
+                                @endphp
+                                <select id="priority" name="priority" class="w-full rounded-xl border border-slate-300 px-4 py-2.5 text-sm text-slate-800 shadow-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100">
+                                    @if (! array_key_exists($tnSavedSeverity, $severityOptions))
+                                        <option value="" selected>{{ $incident->severity_needs_assessment ? 'Pending assessment' : $incident->severity_label }}</option>
+                                    @endif
                                     @foreach ($severityOptions as $value => $label)
-                                        <option
-                                            value="{{ $value }}"
-                                            @selected(
-                                                (string) old(
-                                                    'priority',
-                                                    (bool) data_get(
-                                                        $incident,
-                                                        'severity_needs_assessment',
-                                                        false
-                                                    )
-                                                        ? ''
-                                                        : data_get(
-                                                            $incident,
-                                                            'priority'
-                                                        )
-                                                ) === (string) $value
-                                            )
-                                        >
-                                            {{ $label }}
-                                        </option>
+                                        <option value="{{ $value }}" @selected($tnSavedSeverity === (string) $value)>{{ $label }}</option>
                                     @endforeach
                                 </select>
 
-                                <p class="mt-2 text-xs leading-5 text-slate-500">
-                                    Assign severity only after the actual situation has been assessed.
-                                    Saving a severity updates the Map module pin color automatically.
-                                </p>
+
 
                                 @error('priority')
                                     <p class="mt-2 text-sm font-medium text-red-600">
@@ -795,65 +666,56 @@ $agencyOptions = $agencyOptions ?? [
                         >
                             Save Update
                         </button>
-                    </form>
-                </div>
-            @endif
-
-            {{-- Escalate Incident --}}
-            @if ($canEscalateIncident)
-                <div class="rounded-2xl border border-slate-200 bg-white shadow-sm">
+                    </form></section>
+                        @endif
+                        @if ($canEscalateIncident)
+                            <section>
                     <div class="border-b border-slate-200 px-6 py-4">
                         <h2 class="text-base font-bold text-slate-900">
                             Escalate Incident
                         </h2>
 
-                        <p class="mt-1 text-sm text-slate-500">
-                            Forward this incident to a higher-response agency when barangay response is not enough.
-                        </p>
+
                     </div>
 
-                    <form method="POST" action="{{ $escalateUrl }}" class="space-y-5 p-6">
+                    <form method="POST" action="{{ $escalateUrl }}" class="space-y-4 p-6" data-tn-once>
                         @csrf
+                        <input type="hidden" name="tn_incident_revision" value="{{ \App\Support\WebsiteIncidentActionState::revision($incident) }}">
 
-                        <div>
-                            <label for="agency" class="mb-2 block text-sm font-semibold text-slate-700">
-                                Agency
-                            </label>
-
-                            <select
-                                id="agency"
-                                name="agency"
-                                required
-                                class="w-full rounded-xl border border-slate-300 px-4 py-2.5 text-sm text-slate-800 shadow-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-                            >
-                                <option value="">Select Agency</option>
-
+                        @php
+                            $tnAgencyReasonValues = \App\Support\WebsiteEscalationAgencies::agencyReasonValues();
+                        @endphp
+                        <fieldset class="rounded-xl border border-slate-300 p-4">
+                            <legend class="px-2 text-sm font-semibold text-slate-700">Response agencies</legend>
+                            <div class="grid gap-2 sm:grid-cols-2">
                                 @foreach ($agencyOptions as $agencyValue => $agencyLabel)
-                                    <option value="{{ $agencyValue }}" @selected(old('agency') === (string) $agencyValue)>
-                                        {{ $agencyLabel }}
-                                    </option>
+                                    <label class="flex cursor-pointer items-center gap-3 rounded-xl border border-slate-200 px-3 py-3 text-sm font-semibold">
+                                        <input type="checkbox" name="agencies[]" value="{{ $agencyValue }}" data-tn-agency-reason="{{ $tnAgencyReasonValues[$agencyValue] ?? '' }}" @checked(in_array((string)$agencyValue, (array)old('agencies', []), true)) class="h-4 w-4 rounded border-slate-300 text-blue-600">
+                                        <span>{{ $agencyLabel }}</span>
+                                    </label>
                                 @endforeach
-                            </select>
-
-                            @error('agency')
-                                <p class="mt-2 text-sm font-medium text-red-600">
-                                    {{ $message }}
-                                </p>
-                            @enderror
-                        </div>
+                            </div>
+                            @error('agencies') <p class="mt-2 text-sm text-red-600">{{ $message }}</p> @enderror
+                            @error('agencies.*') <p class="mt-2 text-sm text-red-600">{{ $message }}</p> @enderror
+                            @error('agency') <p class="mt-2 text-sm text-red-600">{{ $message }}</p> @enderror
+                        </fieldset>
 
                         <div>
                             <label for="reason" class="mb-2 block text-sm font-semibold text-slate-700">
                                 Escalation Reason
                             </label>
 
-                            <textarea
-                                id="reason"
-                                name="reason"
-                                rows="4"
-
-                                class="w-full rounded-xl border border-slate-300 px-4 py-2.5 text-sm text-slate-800 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-                            >{{ old('reason') }}</textarea>
+                            <select id="reason" name="reason" required aria-label="Escalation reason" class="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm">
+                                <option value="">Escalation reason</option>
+                                @foreach(\App\Support\WebsiteEscalationAgencies::reasonOptions() as $title => $description)
+                                    <option value="{{ $title }}: {{ $description }}" @selected(old('reason') === $title.': '.$description)>{{ $title }}</option>
+                                @endforeach
+                                @if(old('reason') && !collect(\App\Support\WebsiteEscalationAgencies::reasonOptions())->map(fn($description,$title) => $title.': '.$description)->contains(old('reason')))
+                                    <option value="{{ old('reason') }}" selected>Previously entered reason</option>
+                                @endif
+                            </select>
+                            <p id="tnEscalationReasonPreview" class="mt-2 text-sm text-slate-600" aria-live="polite"></p>
+                            @include('components.incident-agency-reason-sync')
 
                             @error('reason')
                                 <p class="mt-2 text-sm font-medium text-red-600">
@@ -869,25 +731,34 @@ $agencyOptions = $agencyOptions ?? [
                             Escalate Incident
                         </button>
                     </form>
-                </div>
-            @endif
-
-            {{-- Status Timeline --}}
-            <div class="rounded-2xl border border-slate-200 bg-white shadow-sm">
+                    @include('components.incident-agency-directory')</section>
+                        @endif
+                    </div>
+                @endif
+                <div class="tn-incident-context">
+                    <section class="tn-incident-history" aria-label="Status history">
                 <div class="border-b border-slate-200 px-6 py-4">
                     <h2 class="text-base font-bold text-slate-900">
                         Status History
                     </h2>
 
-                    <p class="mt-1 text-sm text-slate-500">
-                        Timeline of updates for this incident.
-                    </p>
+
                 </div>
 
                 <div class="p-6">
+                    <div class="tn-current-response rounded-xl border border-slate-200 p-3 mb-3">
+                        <div class="grid gap-3 sm:grid-cols-2">
+                            <div><p class="text-xs font-semibold text-slate-500">Response official</p><p class="mt-1 text-sm font-semibold text-slate-900">{{ $incident->assignedTanod?->user?->name ?? ($incident->assigned_to ? 'Official #'.$incident->assigned_to : 'Unassigned') }}</p></div>
+                            <div><p class="text-xs font-semibold text-slate-500">Assessed severity</p><p class="mt-1 text-sm font-semibold text-slate-900">{{ $incident->severity_label }}</p></div>
+                        </div>
+                    </div>
                     @if (count($histories))
-                        <div class="space-y-5">
-                            @foreach ($histories as $history)
+                        <div class="tn-history-controls" aria-label="Scroll status history">
+                            <button type="button" data-tn-history-scroll="-1" aria-controls="tnIncidentHistoryList" aria-label="Scroll status history up">↑</button>
+                            <button type="button" data-tn-history-scroll="1" aria-controls="tnIncidentHistoryList" aria-label="Scroll status history down">↓</button>
+                        </div>
+                        <div id="tnIncidentHistoryList" class="space-y-4 tn-history-list" tabindex="0" aria-label="Incident status history">
+                            @foreach (collect($histories)->sortByDesc('id')->values() as $history)
                                 @php
                                     $historyStatus = data_get($history, 'status.status_name')
                                         ?? data_get($history, 'status.name')
@@ -917,11 +788,11 @@ $agencyOptions = $agencyOptions ?? [
                                     }
                                 @endphp
 
-                                <div class="relative border-l-2 border-slate-200 pl-4">
+                                <div class="tn-history-entry relative border-l-2 border-slate-200 pl-4">
                                     <div class="absolute -left-[7px] top-1 h-3 w-3 rounded-full bg-blue-700"></div>
 
                                     <div class="flex flex-wrap items-center gap-2">
-                                        <span class="inline-flex rounded-full border px-3 py-1 text-xs font-bold {{ $statusBadgeClass($historyStatus) }}">
+                                        <span class="inline-flex rounded-full border px-3 py-1 text-xs font-bold tn-history-status">
                                             {{ ucfirst(str_replace('_', ' ', (string) $historyStatus)) }}
                                         </span>
 
@@ -935,8 +806,8 @@ $agencyOptions = $agencyOptions ?? [
                                     </p>
 
                                     @if ($historyRemarks)
-                                        <p class="mt-1 text-sm leading-6 text-slate-600">
-                                            {{ $historyRemarks }}
+                                        <p class="mt-1 whitespace-pre-line break-words text-sm leading-6 text-slate-600">
+                                            {{ \App\Support\WebsiteIncidentActionState::displayRemarks($historyRemarks) }}
                                         </p>
                                     @endif
                                 </div>
@@ -957,14 +828,66 @@ $agencyOptions = $agencyOptions ?? [
                             </p>
                         </div>
                     @endif
+                </div></section>
+                    <section class="tn-incident-location">
+    <div class="border-b border-slate-200 px-6 py-4">
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+                <h2 class="text-base font-bold text-slate-900">
+                    Location Details
+                </h2>
+
                 </div>
+
+            @if ($canOpenBarangayMap)
+                <a href="{{ $barangayMapUrl }}"
+                   class="inline-flex items-center justify-center rounded-xl border border-blue-700 px-4 py-2 text-sm font-bold text-blue-700 hover:bg-blue-50">
+                    Open in Barangay Map
+                </a>
+            @endif
+        </div>
+    </div>
+
+    <div class="space-y-5 p-6">
+        <div class="grid gap-5 sm:grid-cols-2">
+            <div>
+                <p class="text-xs font-bold uppercase tracking-wide text-slate-500">
+                    Barangay
+                </p>
+
+                <p class="mt-1 text-sm font-semibold text-slate-900">
+                    {{ $barangayName }}
+                </p>
             </div>
 
+            <div class="sm:col-span-2">
 
+
+                <p class="mt-1 text-sm leading-6 text-slate-700">
+                    {{ \App\Support\WebsiteLocationLabel::display($locationAddress) }}
+                </p>
+            </div>
+        </div>
+
+        <div>
+            <p class="mb-3 text-sm font-semibold text-slate-700">
+                Incident Location Preview
+            </p>
+
+            <div id="incidentDetailMap"></div>
+
+            @unless ($hasMapCoordinates)
+                <p class="mt-3 rounded-xl border border-yellow-200 bg-yellow-50 px-4 py-3 text-sm font-medium text-yellow-700">
+                    No coordinates saved for this incident yet. Set its location from the Barangay Map module.
+                </p>
+            @endunless
+        </div>
+    </div></section>
+                </div>
+            </div>
+        </div>
     </div>
 </div>
-
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 
 <div id="incidentDetailMapData"
      class="hidden"
@@ -996,10 +919,17 @@ $agencyOptions = $agencyOptions ?? [
         incidentHasCoordinates ? 16 : 13
     );
 
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    const tnStreetLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
         attribution: '&copy; OpenStreetMap contributors'
     }).addTo(incidentDetailMap);
+    const tnSatelliteLayer = L.tileLayer('https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom: 19,
+        maxNativeZoom: 18,
+        attribution: 'Imagery &copy; Esri, Vantor, Earthstar Geographics and the GIS User Community'
+    });
+    L.control.layers({'Street map': tnStreetLayer, 'Satellite': tnSatelliteLayer}, {}, {position: 'topright', collapsed: false}).addTo(incidentDetailMap);
+    @include('components.dao-boundary-overlay', ['tnBoundaryMap' => 'incidentDetailMap'])
 
     function createIncidentDetailIcon() {
         return L.divIcon({

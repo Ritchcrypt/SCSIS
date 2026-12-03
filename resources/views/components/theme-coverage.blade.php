@@ -480,5 +480,12 @@ html[data-theme] #adminMainContent .tn-weather-advisory:hover,html[data-theme] #
 html[data-theme] #adminSidebar .tn-sidebar-brand,html[data-theme] #adminSidebar .tn-sidebar-brand:hover,html[data-theme] #adminSidebar .tn-sidebar-brand:active,html[data-theme] #adminSidebar .tn-sidebar-brand:focus-visible {background:transparent!important;box-shadow:none!important;}
 html[data-theme] #adminSidebar .tn-sidebar-brand > div:first-child {background:transparent!important;box-shadow:none!important;}
 html[data-theme] #adminSidebar .tn-sidebar-brand:focus-visible {outline:2px solid currentColor;outline-offset:-4px;}
+/* Only the DERU branding link is interactive; other roles keep a static brand. */
+html[data-theme] #adminSidebar a.tn-sidebar-brand[href],
+html[data-theme] #adminSidebar a.tn-sidebar-brand[href] * {cursor:pointer!important;}
+html[data-theme] #adminSidebar a.tn-sidebar-brand[href]:is(:hover,:focus-visible) {background:rgba(255,255,255,.12)!important;}
+html[data-theme] #adminSidebar a.tn-sidebar-brand[href]:active {background:rgba(255,255,255,.22)!important;}
+html[data-theme] #adminSidebar a.tn-sidebar-brand[href]:focus-visible {outline:2px solid rgba(255,255,255,.8);outline-offset:-4px;}
+html[data-theme] #adminSidebar a.tn-sidebar-brand[href][aria-current='page'] {background:rgba(255,255,255,.12)!important;}
 html[data-theme] .tn-hotline-guidance {box-shadow:none!important;border-inline-start-width:1px!important;}
 </style>

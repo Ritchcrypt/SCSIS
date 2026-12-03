@@ -1271,15 +1271,13 @@ class UserManagementController extends Controller
                 'nullable',
                 'image',
                 'mimes:jpg,jpeg,png,webp',
-                new SecureUploadedFile(
-                    'profile_photo'
-                ),
+                new SecureUploadedFile('profile_photo', website: true),
             ],
         ];
 
         $validated = $request->validate($rules, [
             'password.required' => 'An initial password is required.',
-            'profile_photo.max' => 'The profile picture must not exceed 5 MB.',
+            'profile_photo.max' => 'The profile picture must not exceed 20 MB.',
         ]);
 
         if ($user && empty($validated['password'])) {

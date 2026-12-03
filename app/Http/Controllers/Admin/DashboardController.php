@@ -5,7 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Incident;
 use App\Models\Status;
-use App\Services\OfficialWorkService;
+use App\Services\OfficialRosterService;
 use App\Support\SafeDatabaseIdentifier;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -137,7 +137,7 @@ $resolvedIncidents = ! empty($resolvedStatusIds)
             'activeIncidents' => $activeIncidents,
             'resolvedIncidents' => $resolvedIncidents,
             'criticalIncidents' => $criticalIncidents,
-            'officialsOnDuty' => OfficialWorkService::onDutyCount(),
+            'officialsOnDuty' => OfficialRosterService::onDutyCount(),
             'recentIncidents' => $recentIncidents,
         ]);
     }

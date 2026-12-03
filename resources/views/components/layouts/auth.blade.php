@@ -614,6 +614,7 @@
 </script>
 
 @fluxScripts
+    @include('components.website-action-labels')
 
 </body>
 </html>

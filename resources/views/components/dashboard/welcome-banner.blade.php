@@ -275,8 +275,8 @@
             const file = uploadInput.files?.[0];
             if (!file || !uploadForm || !uploadButton) return;
 
-            if (file.size > 5 * 1024 * 1024) {
-                showUploadStatus('Image too large. Choose one under 5 MB.');
+            if (file.size > 20 * 1024 * 1024) {
+                showUploadStatus('Image too large. Choose one of 20 MB or smaller.');
                 uploadInput.value = '';
                 return;
             }

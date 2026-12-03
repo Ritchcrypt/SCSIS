@@ -272,9 +272,13 @@
                 if(valid()&&(blocked||(mode==='open'&&!peer)))error(e.message||'Unable to refresh contacts. Retrying…');
             } finally {contactBusy=false;}
         }
+        let lastContactsPoll = 0;
         async function tick() {
             if(!visible()||blocked)return;
-            void refreshContacts();
+            if (mode === 'open' || Date.now() - lastContactsPoll >= 15000) {
+                lastContactsPoll = Date.now();
+                void refreshContacts();
+            }
             if(busy||sending||deleting||mode!=='open'||!peer)return;
             busy=true;
             const tickRevision=revision;

@@ -78,12 +78,12 @@ class IncidentSeverityAuthorityV2ContractTest extends TestCase
         );
 
         $this->assertStringContainsString(
-            'Severity will be assigned by DERU or a barangay official',
+            'Pending assessment by DERU.',
             $source
         );
 
         $this->assertStringContainsString(
-            'You can still pinpoint the exact incident location',
+            "auth()->user()?->isAdmin()",
             $source
         );
     }
@@ -97,7 +97,7 @@ class IncidentSeverityAuthorityV2ContractTest extends TestCase
         );
 
         foreach ([
-            '$canAssessSeverity = $user->isAdmin() || $user->isOfficial();',
+            '$canAssessSeverity = $user->isAdmin();',
             "['prohibited']",
             "'severity_needs_assessment'",
             "'severity_assessed_by'",
@@ -132,9 +132,14 @@ class IncidentSeverityAuthorityV2ContractTest extends TestCase
             );
         }
 
-        $this->assertStringContainsString(
-            "incident.severity !== 'unassessed'",
-            $source
-        );
+        // Heatmap was retired. Every mapped incident, including pending ones,
+        // must still receive its server-assigned severity pin.
+        $controller = (string) file_get_contents(app_path('Http/Controllers/BarangayMapController.php'));
+        $this->assertStringContainsString("'pin_color' => \$incident->map_pin_color", $controller);
+        $this->assertStringContainsString('mapIncidents.forEach(function (incident)', $source);
+        $this->assertStringContainsString('icon: createIncidentIcon(incident.pin_color)', $source);
+        $this->assertStringContainsString('marker.addTo(pinLayer)', $source);
+        $this->assertStringNotContainsString("incident.severity !== 'unassessed'", $source);
+        $this->assertStringNotContainsString('L.heatLayer(', $source);
     }
 }

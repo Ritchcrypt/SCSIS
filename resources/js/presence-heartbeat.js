@@ -7,7 +7,12 @@ function getCsrfToken() {
         ?.getAttribute('content') ?? '';
 }
 
+let heartbeatInFlight = false;
+let lastHeartbeat = 0;
 async function sendPresenceHeartbeat() {
+    if (document.hidden || heartbeatInFlight || Date.now() - lastHeartbeat < 15000) return;
+    heartbeatInFlight = true;
+    lastHeartbeat = Date.now();
     try {
         const response = await fetch(heartbeatUrl, {
             method: 'POST',
@@ -33,6 +38,8 @@ async function sendPresenceHeartbeat() {
             'Unable to update online presence.',
             error
         );
+    } finally {
+        heartbeatInFlight = false;
     }
 }
 

@@ -9,9 +9,6 @@
             <div>
                 <p class="text-sm font-bold uppercase tracking-[0.18em] text-red-700">Emergency Response</p>
                 <h1 class="mt-1 text-2xl font-black text-slate-950">Distress Signal</h1>
-                <p class="mt-2 text-sm text-slate-600">
-                    Emergency distress signals submitted from the TabangNow website and mobile application.
-                </p>
             </div>
 
             <div class="flex flex-wrap items-center gap-3">
@@ -71,9 +68,6 @@
                                 @if ($alert->latitude !== null && $alert->longitude !== null)
                                     <div class="font-semibold text-slate-800">
                                         {{ $alert->location_source === 'last_known' ? 'Last known' : 'Current GPS' }}
-                                    </div>
-                                    <div class="mt-1 text-xs text-slate-500">
-                                        {{ number_format((float) $alert->latitude, 6) }}, {{ number_format((float) $alert->longitude, 6) }}
                                     </div>
                                 @else
                                     <span class="text-slate-500">Unavailable</span>

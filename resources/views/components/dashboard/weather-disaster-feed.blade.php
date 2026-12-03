@@ -3,7 +3,7 @@
 
     if (class_exists(\App\Services\WeatherDisasterFeedService::class)) {
         try {
-            $feed = app(\App\Services\WeatherDisasterFeedService::class)->feed();
+            $feed = app(\App\Services\WeatherDisasterFeedService::class)->feed(true);
         } catch (\Throwable $e) {
             $feed = [];
         }

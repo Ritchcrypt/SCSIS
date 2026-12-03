@@ -3,7 +3,11 @@
 @section('content')
 <div class="mx-auto max-w-4xl space-y-6">
     <div>
-        <h1 class="text-2xl font-bold text-slate-900">System Branding</h1>
+
+        <div class="tn-module-title-row">
+    @include('components.module-back-button', ['href' => route('admin.dashboard'), 'label' => 'Back to Dashboard'])
+    <h1 class="text-2xl font-bold text-slate-900">System Branding</h1>
+</div>
         <p class="mt-1 text-sm text-slate-500">
             Update the logo, system name, and subtitle shown in the upper-left sidebar brand area.
         </p>
@@ -99,7 +103,7 @@
                        class="mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-700 shadow-sm file:mr-4 file:rounded-lg file:border-0 file:bg-blue-50 file:px-4 file:py-2 file:text-sm file:font-bold file:text-blue-700 hover:file:bg-blue-100">
 
                 <p class="mt-2 text-xs text-slate-500">
-                    Accepted formats: JPG, JPEG, PNG, WEBP. Maximum upload size: 50MB. Display copy is optimized automatically.
+                    Accepted formats: JPG, JPEG, PNG, WEBP. Maximum upload size: 20 MB. Display copy is optimized automatically.
                 </p>
             </div>
 
@@ -165,7 +169,7 @@
 
                 <p class="mt-3 text-xs text-slate-500">
                     Recommended: use a wide landscape image such as 1920 x 1080.
-                    The system accepts JPG, PNG, or WebP files up to 5 MB.
+                    The system accepts JPG, PNG, or WebP files up to 20 MB.
                 </p>
             </div>
             <button type="submit"
@@ -200,6 +204,7 @@
                     @csrf
                     <label for="sidebar_background" class="block text-sm font-bold text-slate-700">Vertical background image</label>
                     <input type="file" id="sidebar_background" name="sidebar_background" accept="image/jpeg,image/png,image/webp" required class="mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-700 shadow-sm file:mr-4 file:rounded-lg file:border-0 file:bg-blue-50 file:px-4 file:py-2 file:text-sm file:font-bold file:text-blue-700 hover:file:bg-blue-100">
+                    <p class="text-xs text-slate-500">JPG, PNG or WebP. Max 20 MB.</p>
                     @error('sidebar_background') <p class="text-sm text-red-700">{{ $message }}</p> @enderror
                     <button type="submit" class="rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white">Apply Sidebar Background</button>
                 </form>

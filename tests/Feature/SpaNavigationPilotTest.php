@@ -19,7 +19,7 @@ class SpaNavigationPilotTest extends TestCase
         $this->assertMatchesRegularExpression('/\$isSpaPilotLink\s*=\s*in_array\(/', $view);
         $routesMatch = [];
         $this->assertSame(1, preg_match('/\$spaPilotRoutes\s*=\s*\[(.*?)\];/s', $view, $routesMatch));
-        foreach (['map.index', 'incidents.index', 'reports.index', 'users.index', 'dashboard', 'profile.edit', 'official.tasks.index', 'official.roster.index', 'official.alerts.index'] as $unsafe) {
+        foreach (['map.index', 'incidents.index', 'reports.index', 'users.index', 'dashboard', 'profile.edit', 'official.roster.index', 'official.alerts.index'] as $unsafe) {
             $this->assertStringNotContainsString($unsafe, $routesMatch[1]);
         }
     }

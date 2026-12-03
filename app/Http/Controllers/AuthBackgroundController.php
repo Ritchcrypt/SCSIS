@@ -89,14 +89,14 @@ final class AuthBackgroundController extends Controller
 
         $request->validate([
             'auth_background' => [
-                'required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120',
-                new SecureUploadedFile('auth_background'),
+                'required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:'.SecureUploadedFile::WEBSITE_MAX_KILOBYTES,
+                new SecureUploadedFile('auth_background', website: true),
             ],
         ], [
             'auth_background.required' => 'Select a background image first.',
             'auth_background.image' => 'The file must be a valid image.',
             'auth_background.mimes' => 'Only JPG, PNG and WebP images are accepted.',
-            'auth_background.max' => 'The image must be 5 MB or smaller.',
+            'auth_background.max' => 'The image must be 20 MB or smaller.',
         ]);
 
         $file = $request->file('auth_background');

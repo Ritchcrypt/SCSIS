@@ -49,15 +49,34 @@
     };
 @endphp
 
-<div class="space-y-6">
+<style>
+.tn-feedback-detail-shell { min-width:0; }
+.tn-feedback-detail-grid { display:grid; grid-template-columns:minmax(0,1.1fr) minmax(0,1fr); align-items:stretch; }
+.tn-feedback-detail-column { min-width:0; }
+.tn-feedback-detail-column + .tn-feedback-detail-column { border-inline-start:1px solid var(--tn-border, #cbd5e1); }
+.tn-feedback-detail-section { padding:clamp(16px,1.5vw,22px); min-width:0; overflow-wrap:anywhere; }
+.tn-feedback-detail-section + .tn-feedback-detail-section { border-block-start:1px solid var(--tn-border, #cbd5e1); }
+.tn-feedback-detail-shell .tn-feedback-image { max-height:260px; }
+.tn-feedback-detail-shell .tn-feedback-proof-image { height:180px; max-height:220px; }
+.tn-feedback-detail-shell .tn-feedback-proof-form { padding:0; border:0; background:transparent; box-shadow:none; }
+.tn-feedback-detail-shell .tn-feedback-proof-form > .grid { grid-template-columns:minmax(0,1fr); gap:12px; }
+.tn-feedback-detail-shell .tn-feedback-proof-form input[type="file"] { min-width:0; max-width:100%; }
+.tn-feedback-detail-shell .tn-feedback-detail-footer { border-block-start:1px solid var(--tn-border,#cbd5e1); padding:12px clamp(16px,1.5vw,22px); display:flex; justify-content:flex-end; }
+.tn-feedback-detail-shell .tn-feedback-delete-form { margin:0; }
+@media(max-width:1000px) {
+ .tn-feedback-detail-grid { grid-template-columns:minmax(0,1fr); }
+ .tn-feedback-detail-column + .tn-feedback-detail-column { border-inline-start:0; border-block-start:1px solid var(--tn-border,#cbd5e1); }
+}
+</style>
+<div class="space-y-4">
     <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-            <a href="{{ $indexUrl }}" class="text-sm font-bold text-blue-700 hover:text-blue-800">← Back to Resident Feedback</a>
-            <h1 class="mt-2 text-2xl font-black text-slate-900">Feedback Details</h1>
-            <p class="mt-1 text-sm text-slate-600">
-                Review what the resident shared and the response or action taken by barangay personnel.
-            </p>
-        </div>
+
+            <div class="tn-module-title-row">
+    @include('components.module-back-button', ['href' => $indexUrl, 'label' => 'Back to Resident Feedback'])
+    <h1 class="mt-2 text-2xl font-black text-slate-900">Feedback Details</h1>
+</div>
+                    </div>
         <span class="inline-flex w-fit rounded-full border px-4 py-2 text-sm font-black {{ $statusClass }}">
             {{ $complaint->statusLabel() }}
         </span>
@@ -80,9 +99,10 @@
         </div>
     @endif
 
-    <div class="grid gap-6 lg:grid-cols-3">
-        <div class="space-y-6 lg:col-span-2">
-            <div class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+    <div class="tn-feedback-detail-shell rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div class="tn-feedback-detail-grid">
+            <div class="tn-feedback-detail-column">
+                <section class="tn-feedback-detail-section">
                 <div class="flex flex-wrap items-start justify-between gap-3">
                     <div>
                         <h2 class="text-lg font-black text-slate-900">{{ $complaint->feedback_subject ?: 'Resident Feedback' }}</h2>
@@ -93,7 +113,7 @@
                     </span>
                 </div>
 
-                <div class="mt-5 grid gap-5 md:grid-cols-2">
+                <div class="mt-4 grid gap-3 sm:grid-cols-2">
                     <div>
                         <p class="text-xs font-bold uppercase tracking-wide text-slate-400">Resident</p>
                         <p class="mt-1 text-sm font-bold text-slate-900">{{ $complaint->complainant_name }}</p>
@@ -113,51 +133,67 @@
                 </div>
 
                 @if (! empty($complaint->complaint_address))
-                    <div class="mt-6">
+                    <div class="mt-4">
                         <p class="text-xs font-bold uppercase tracking-wide text-slate-400">Location / Service Area</p>
-                        <p class="mt-2 rounded-xl bg-slate-50 p-4 text-sm leading-6 text-slate-700">{{ $complaint->complaint_address }}</p>
+                        <p class="mt-2 rounded-xl bg-slate-50 p-3 text-sm leading-6 text-slate-700">{{ $complaint->complaint_address }}</p>
                     </div>
                 @endif
 
-                <div class="mt-6">
+                <div class="mt-4">
                     <p class="text-xs font-bold uppercase tracking-wide text-slate-400">Feedback Details</p>
-                    <p class="mt-2 whitespace-pre-line rounded-xl bg-slate-50 p-4 text-sm leading-6 text-slate-700">{{ $complaint->complaint_description }}</p>
+                    <p class="mt-2 whitespace-pre-line rounded-xl bg-slate-50 p-3 text-sm leading-6 text-slate-700">{{ $complaint->complaint_description }}</p>
                 </div>
-            </div>
-
-            <div class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+                </section>
+                <section class="tn-feedback-detail-section">
                 <h2 class="text-lg font-black text-slate-900">Resident Supporting Picture</h2>
-                <p class="mt-1 text-sm text-slate-500">Optional picture supplied by the resident to support the feedback.</p>
 
                 @if ($residentEvidenceUrl)
-                    <a href="{{ $residentEvidenceUrl }}" target="_blank" class="mt-5 block overflow-hidden rounded-2xl border border-slate-200 bg-slate-50">
-                        <img src="{{ $residentEvidenceUrl }}" alt="Resident feedback attachment" class="max-h-[32rem] w-full object-contain">
+                    <a href="{{ $residentEvidenceUrl }}" target="_blank" class="mt-3 block overflow-hidden rounded-2xl border border-slate-200 bg-slate-50">
+                        <img src="{{ $residentEvidenceUrl }}" alt="Resident feedback attachment" class="max-h-[32rem] tn-feedback-image w-full object-contain">
                     </a>
                 @else
-                    <div class="mt-5 rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-5 py-10 text-center">
+                    <div class="mt-3 text-sm">
                         <p class="text-sm font-bold text-slate-700">No supporting picture was attached.</p>
                     </div>
                 @endif
+                </section>
             </div>
-
-            <div class="rounded-2xl border border-blue-200 bg-white p-6 shadow-sm">
+            <div class="tn-feedback-detail-column">
+                @if ($canManageComplaints && $updateStatusUrl)
+                    <section class="tn-feedback-detail-section">
+                    <h2 class="text-lg font-black text-slate-900">Update Feedback Status</h2>
+                    <form method="POST" action="{{ $updateStatusUrl }}" class="mt-3 space-y-3">
+                        @csrf
+                        @method('PATCH')
+                        <select id="status"
+                                name="status"
+                                class="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100">
+                            @foreach ($statuses as $statusValue => $statusLabel)
+                                <option value="{{ $statusValue }}" @selected($complaint->status === $statusValue)>{{ $statusLabel }}</option>
+                            @endforeach
+                        </select>
+                        <button type="submit" class="w-full rounded-xl bg-blue-600 px-4 py-2 text-sm font-bold text-white hover:bg-blue-700">
+                            Save Status
+                        </button>
+                    </form>
+                    </section>
+                @endif
+                <section class="tn-feedback-detail-section">
                 <div>
                     <h2 class="text-lg font-black text-slate-900">Barangay Response & Action Evidence</h2>
-                    <p class="mt-1 text-sm text-slate-500">
-                        DERU and officials can document what was done so the resident can see the response and action taken.
-                    </p>
-                </div>
+                                    </div>
 
                 @if ($canManageComplaints && $proofStoreRoute)
                     <form method="POST"
                           action="{{ $proofStoreRoute }}"
                           enctype="multipart/form-data"
-                          class="mt-5 rounded-2xl border border-blue-100 bg-blue-50 p-5">
+                          class="tn-feedback-proof-form mt-3">
                         @csrf
 
                         <div class="grid gap-4 md:grid-cols-2">
                             <div>
                                 <label for="proof_picture" class="mb-2 block text-sm font-bold text-slate-700">Action Evidence Picture</label>
+                                <p class="mb-2 text-xs text-slate-500">JPG, PNG or WebP. Max 20 MB.</p>
                                 <input id="proof_picture"
                                        name="proof_picture"
                                        type="file"
@@ -183,7 +219,7 @@
                 @endif
 
                 @if ($proofs->count())
-                    <div class="mt-6 grid gap-4 md:grid-cols-2">
+                    <div class="mt-4 grid gap-3 md:grid-cols-2">
                         @foreach ($proofs as $proof)
                             @php
                                 $proofUrl = Route::has('resident-complaint-proofs.file')
@@ -194,7 +230,7 @@
                             <div class="overflow-hidden rounded-2xl border border-blue-100 bg-blue-50">
                                 @if ($proofUrl)
                                     <a href="{{ $proofUrl }}" target="_blank" class="block bg-white">
-                                        <img src="{{ $proofUrl }}" alt="Barangay response action evidence" class="h-64 w-full object-contain">
+                                        <img src="{{ $proofUrl }}" alt="Barangay response action evidence" class="tn-feedback-proof-image w-full object-contain">
                                     </a>
                                 @endif
                                 <div class="space-y-2 border-t border-blue-100 bg-white p-4">
@@ -208,50 +244,24 @@
                         @endforeach
                     </div>
                 @else
-                    <div class="mt-5 rounded-2xl border border-dashed border-blue-300 bg-blue-50 px-5 py-10 text-center">
-                        <p class="text-sm font-bold text-blue-800">No response or action evidence has been added yet.</p>
+                    <div class="mt-3 text-sm">
+                        <p class="text-sm text-slate-500">No response or action evidence has been added yet.</p>
                     </div>
                 @endif
+                </section>
             </div>
         </div>
-
-        <div class="space-y-6">
-            @if ($canManageComplaints && $updateStatusUrl)
-                <div class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-                    <h2 class="text-lg font-black text-slate-900">Update Feedback Status</h2>
-                    <form method="POST" action="{{ $updateStatusUrl }}" class="mt-5 space-y-4">
-                        @csrf
-                        @method('PATCH')
-                        <select id="status"
-                                name="status"
-                                class="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100">
-                            @foreach ($statuses as $statusValue => $statusLabel)
-                                <option value="{{ $statusValue }}" @selected($complaint->status === $statusValue)>{{ $statusLabel }}</option>
-                            @endforeach
-                        </select>
-                        <button type="submit" class="w-full rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white hover:bg-blue-700">
-                            Save Status
-                        </button>
-                    </form>
-                </div>
-            @endif
-
-            @if ($destroyUrl)
-                <div class="rounded-2xl border border-red-200 bg-red-50 p-6">
-                    <h2 class="text-lg font-black text-red-800">Delete Feedback</h2>
-                    <p class="mt-2 text-sm leading-6 text-red-700">
-                        This removes the feedback, supporting picture, response/action evidence, and related notifications. Deleted feedback is covered by the DERU recovery feature.
-                    </p>
-                    <form method="POST" action="{{ $destroyUrl }}" class="mt-5">
+        @if ($destroyUrl)
+            <div class="tn-feedback-detail-footer">
+                    <form method="POST" action="{{ $destroyUrl }}" class="tn-feedback-delete-form">
                         @csrf
                         @method('DELETE')
-                        <button type="submit" class="w-full rounded-xl bg-red-600 px-5 py-3 text-sm font-bold text-white hover:bg-red-700">
+                        <button type="submit" class="rounded-xl bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700">
                             Delete Feedback
                         </button>
                     </form>
-                </div>
-            @endif
-        </div>
+            </div>
+        @endif
     </div>
 </div>
 @endsection

@@ -16,7 +16,7 @@
 
             <p class="mt-2 max-w-3xl text-sm text-slate-600">
                 Review authentication, account-management, incident, complaint,
-                response task, announcement, configuration, and security events.
+                announcement, configuration, and security events.
                 Individual activity records are read-only. DERU may permanently clear the complete audit trail.
             </p>
         </div>
@@ -325,9 +325,6 @@
                                     No activity logs matched the selected filters.
                                 </p>
 
-                                <p class="mt-1 text-sm text-slate-500">
-                                    Clear the filters or choose a wider date range.
-                                </p>
                             </td>
                         </tr>
                     @endforelse

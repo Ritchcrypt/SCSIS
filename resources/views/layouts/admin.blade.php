@@ -96,6 +96,7 @@
     @include('components.website-render-stability')
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     @include('components.theme-coverage')
+    @include('components.global-ui-consistency')
     @include('components.website-clean-inputs')
     @include('components.website-session-notices')
 </head>
@@ -989,6 +990,7 @@
             @if ($canEditSystemBranding)
                 <a href="{{ route('admin.system-branding.edit') }}"
                    title="Edit system branding"
+                   @if(request()->routeIs('admin.system-branding.edit')) aria-current="page" @endif
                    class="tn-sidebar-brand shrink-0 flex items-center gap-3 px-6 py-6">
                     <div class="flex h-11 w-11 items-center justify-center overflow-hidden rounded-xl">
                         @if ($systemLogoUrl)
@@ -1063,6 +1065,13 @@
                             'active' => ['admin.incidents.*'],
                         ],
                         [
+                            'label' => 'Distress Signal',
+                            'icon' => '🆘',
+                            'route' => 'admin.mobile-sos.index',
+                            'active' => ['admin.mobile-sos.*', 'emergency-alerts.show'],
+                        ],
+
+                        [
                             'label' => 'Announcements',
                             'icon' => '📢',
                             'route' => 'admin.announcements.index',
@@ -1121,22 +1130,16 @@
         'active' => ['official.incidents.*'],
     ],
     [
-        'label' => 'Operational Alerts',
-        'icon' => '🔔',
-        'route' => 'official.alerts.index',
-        'active' => ['official.alerts.*'],
+        'label' => 'Distress Signal',
+        'icon' => '🆘',
+        'route' => 'official.mobile-sos.index',
+        'active' => ['official.mobile-sos.*', 'emergency-alerts.show'],
     ],
     [
         'label' => 'Official Roster',
         'icon' => '👥',
         'route' => 'official.roster.index',
         'active' => ['official.roster.*'],
-    ],
-    [
-        'label' => 'Response Tasks',
-        'icon' => '📋',
-        'route' => 'official.tasks.index',
-        'active' => ['official.tasks.*'],
     ],
     [
         'label' => 'Announcements',
@@ -1259,7 +1262,7 @@
     $badgeCount = $badgeModule ? (int) ($sidebarBadgeCounts[$badgeModule] ?? 0) : 0;
 @endphp
 
-                    <a href="{{ route($item['route']) }}"
+                    <a data-tn-module-order="{{ $item['route'] }}" data-tn-module-label="{{ $item['label'] }}" @if(in_array($item['route'], ['admin.mobile-sos.index', 'official.mobile-sos.index'], true)) data-distress-signal-nav @endif href="{{ route($item['route']) }}"
                        @if ($isSpaPilotLink) wire:navigate.hover @endif
                        class="flex items-center gap-3 rounded-xl px-4 py-3 text-sm
                        {{ $isActive
@@ -1277,6 +1280,7 @@
                     </a>
                 @endforeach
             </nav>
+            @include('components.sidebar-module-order', ['scope' => auth()->id().':'.$role])
 
         </aside>
 
@@ -1295,10 +1299,10 @@
                  fill="none"
                  stroke="currentColor"
                  stroke-width="2"
-                 class="h-6 w-6"
+                 class="tn-sidebar-chevron h-6 w-6"
                  aria-hidden="true">
-                <path stroke-linecap="round"
-                      d="M4 6h16M4 12h16M4 18h16" />
+                <path stroke-linecap="round" stroke-linejoin="round"
+                      d="M15 6l-6 6 6 6" />
             </svg>
         </button>
 
@@ -1366,6 +1370,8 @@
                 toggleButton.title = isCollapsed
                     ? 'Open sidebar'
                     : 'Close sidebar';
+                toggleButton.setAttribute('aria-label', toggleButton.title);
+                sidebar.inert = isCollapsed;
             }
 
             let isCollapsed = false;
@@ -1384,16 +1390,19 @@
                 document.documentElement.removeAttribute('data-tn-sidebar-boot');
             }
 
-            let sidebarMotionTimer;
+            let sidebarMotionCleanup;
             toggleButton.addEventListener('click', function () {
                 sidebar.setAttribute('data-tn-sidebar-motion', 'user');
-                clearTimeout(sidebarMotionTimer);
-                sidebarMotionTimer = setTimeout(() => sidebar.removeAttribute('data-tn-sidebar-motion'), 350);
+                clearTimeout(sidebarMotionCleanup);
+                // Establish the shared transition before changing any geometry.
+                void mainContent.offsetWidth;
                 const nextCollapsedState = !sidebar.classList.contains(
                     '-translate-x-full'
                 );
 
                 applySidebarState(nextCollapsedState);
+                // Keep the motion flag through the whole transition, including rapid reversals.
+                sidebarMotionCleanup = setTimeout(() => sidebar.removeAttribute('data-tn-sidebar-motion'), 320);
 
                 try {
                     localStorage.setItem(
@@ -1614,5 +1623,6 @@
         })();
     </script>
     @include('components.website-form-drafts')
+    @include('components.website-outside-dismiss')
 </body>
 </html>

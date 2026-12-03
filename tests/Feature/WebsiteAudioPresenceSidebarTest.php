@@ -20,7 +20,7 @@ final class WebsiteAudioPresenceSidebarTest extends TestCase
     {
         return User::factory()->create(['role'=>$role,'is_active'=>true,'status'=>true]);
     }
-    public function test_audio_queue_keeps_each_incoming_event_and_never_sounds_sender_or_read_ack(): void
+    public function test_audio_queue_keeps_critical_events_for_independent_device_acknowledgment(): void
     {
         $sender=$this->actor('admin'); $recipient=$this->actor('official'); $outsider=$this->actor('resident');
         Route::middleware(['web','auth'])->post('/_test/audio-queue', function() use($sender,$recipient) {
@@ -37,11 +37,29 @@ final class WebsiteAudioPresenceSidebarTest extends TestCase
         $events=$this->actingAs($recipient)->getJson(route('notifications.pulse'))->assertOk()->assertJsonCount(6,'data.audio_delivery_events')->json('data.audio_delivery_events');
         $this->assertCount(6,array_unique(array_column($events,'event')));
         $this->assertSame(['critical','moderate','low','critical','moderate','low'],array_column($events,'tier'));
-        UserNotification::query()->where('user_id',$recipient->id)->firstOrFail()->acknowledge($recipient->id);
-        $this->getJson(route('notifications.pulse'))->assertOk()->assertJsonCount(4,'data.audio_delivery_events');
+        // Acknowledge the specific critical notification, not an unordered first row.
+        // Both deliveries of the same announcement remain available to other browsers.
+        $critical = UserNotification::query()->where('user_id',$recipient->id)
+            ->where('type','announcement')->where('source_id',987)->sole();
+        $critical->acknowledge($recipient->id);
+        $afterCritical = $this->getJson(route('notifications.pulse'))->assertOk()
+            ->assertJsonCount(6,'data.audio_delivery_events')->json('data.audio_delivery_events');
+        $this->assertSame(array_column($events,'event'),array_column($afterCritical,'event'));
+        $this->assertCount(2,array_filter($afterCritical,fn ($event) => $event['tier']==='critical' && (int) $event['subject_id']===(int) $critical->id));
+
+        // Ordinary notifications still stop delivery once the actual subject is read.
+        $ordinary = UserNotification::query()->where('user_id',$recipient->id)
+            ->where('type','resident_complaint')->orderBy('id')->firstOrFail();
+        $ordinary->acknowledge($recipient->id);
+        $afterOrdinary = $this->getJson(route('notifications.pulse'))->assertOk()
+            ->assertJsonCount(5,'data.audio_delivery_events')->json('data.audio_delivery_events');
+        $expected = array_values(array_filter($events,fn ($event) => (int) $event['subject_id']!==(int) $ordinary->id));
+        $this->assertSame(array_column($expected,'event'),array_column($afterOrdinary,'event'));
         $this->actingAs($outsider)->getJson(route('notifications.pulse'))->assertOk()->assertJsonCount(0,'data.audio_delivery_events');
         DB::table('website_audio_deliveries')->where('user_id',$recipient->id)->update(['issued_at_ms'=>now()->getTimestampMs()-300001]);
-        $this->actingAs($recipient)->getJson(route('notifications.pulse'))->assertOk()->assertJsonCount(0,'data.audio_delivery_events');
+        $this->actingAs($recipient)->getJson(route('notifications.pulse'))->assertOk()->assertJsonCount(2,'data.audio_delivery_events');
+        DB::table('website_audio_deliveries')->where('user_id',$recipient->id)->update(['issued_at_ms'=>now()->getTimestampMs()-86400001]);
+        $this->getJson(route('notifications.pulse'))->assertOk()->assertJsonCount(0,'data.audio_delivery_events');
     }
     public function test_chat_retry_does_not_duplicate_audio_and_read_cancels_delivery(): void
     {

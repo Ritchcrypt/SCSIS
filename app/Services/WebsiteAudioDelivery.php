@@ -30,7 +30,7 @@ final class WebsiteAudioDelivery
     public static function emit(int $recipient, ?int $actor, string $tier, string $channel = 'ordinary', ?string $event = null, ?int $subjectId = null): void
     {
         if ($recipient <= 0 || $recipient === $actor || !in_array($tier, ['critical','moderate','low'], true)) return;
-        if (!in_array($channel, ['ordinary','emergency','chat','task'], true)) return;
+        if (!in_array($channel, ['ordinary','emergency','chat'], true)) return;
         try {
             if (!Schema::hasTable('website_audio_deliveries')) return;
             $now = now()->getTimestampMs();
@@ -53,21 +53,22 @@ final class WebsiteAudioDelivery
         if (!Schema::hasTable('website_audio_deliveries')) return null;
         if (!Schema::hasColumn('website_audio_deliveries','subject_id')) return [];
         return DB::table('website_audio_deliveries as a')->where('a.user_id', $userId)
-            ->where('a.issued_at_ms', '>=', now()->getTimestampMs() - 300000)
+            ->where(function ($q) {
+                $now = now()->getTimestampMs();
+                $q->where('a.issued_at_ms', '>=', $now - 300000)
+                    ->orWhere(fn ($critical) => $critical->where('a.tier', 'critical')->where('a.issued_at_ms', '>=', $now - 86400000));
+            })
             ->whereNotNull('a.subject_id')
             ->where(function ($q) {
                 $q->where(function ($n) {
                     $n->whereIn('a.channel',['ordinary','emergency'])->whereExists(function ($n) {
-                        $n->selectRaw('1')->from('notifications as n')->whereColumn('n.id','a.subject_id')->whereColumn('n.user_id','a.user_id')->where('n.is_read',false);
+                        $n->selectRaw('1')->from('notifications as n')->whereColumn('n.id','a.subject_id')->whereColumn('n.user_id','a.user_id')->where(fn ($state) => $state->where('n.is_read',false)->orWhere('a.tier','critical'));
                     });
                 })->orWhere(function ($c) {
                     $c->where('a.channel','chat')->whereExists(function ($m) {
                         $m->selectRaw('1')->from('staff_chat_messages as m')->whereColumn('m.id','a.subject_id')->whereColumn('m.recipient_id','a.user_id')->whereNull('m.read_at');
                     });
-                })->orWhere(function ($t) {
-                    $t->where('a.channel','task')->whereExists(function ($t) {
-                        $t->selectRaw('1')->from('official_work_tasks as t')->whereColumn('t.id','a.subject_id');
-                    });
+
                 });
             })
             ->orderByDesc('a.id')->limit(500)->get(['a.event','a.tier','a.channel','a.issued_at_ms','a.subject_id'])

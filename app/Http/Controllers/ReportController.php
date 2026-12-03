@@ -7,7 +7,6 @@ use App\Models\Employee;
 use App\Models\Incident;
 use App\Models\MobileEmergencyAlert;
 use App\Models\ResidentComplaint;
-use App\Models\TanodTask;
 use App\Support\SafeDatabaseIdentifier;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
@@ -143,7 +142,7 @@ class ReportController extends Controller
             $observed = now();
             $duty = DB::table('official_work_duty as d')->join('users as u','u.id','=','d.user_id')
                 ->leftJoin('barangays as b','b.id','=','d.barangay_id')
-                ->where('d.on_duty', true)->whereIn('d.user_id', \App\Services\OfficialWorkService::activeOfficials()->select('id'))
+                ->where('d.on_duty', true)->whereIn('d.user_id', \App\Services\OfficialRosterService::activeOfficials()->select('id'))
                 ->select('d.user_id','u.name','b.barangay_name','d.updated_at')->get();
             foreach ($duty as $person) {
                 $rows->push([
@@ -156,6 +155,13 @@ class ReportController extends Controller
                 ]);
             }
         }
+        $rows = $rows->map(function (array $row): array {
+            foreach (['barangay', 'preview_location'] as $key) {
+                if (isset($row[$key])) $row[$key] = \App\Support\WebsiteLocationLabel::display($row[$key]);
+            }
+            unset($row['preview_coordinates']);
+            return $row;
+        });
         $q = trim($filters['q'] ?? '');
         if ($q !== '') {
             $rows = $rows->filter(fn ($row) => mb_stripos(implode(' ', array_map(fn ($v) => is_scalar($v) ? (string) $v : '', $row)), $q) !== false);
@@ -235,17 +241,15 @@ class ReportController extends Controller
                 $incident = Incident::query()->findOrFail($id);
                 Gate::authorize('view', $incident);
                 $details = ['Persons involved'=>$row['preview_persons_involved'] ?? '—', 'Location'=>$row['preview_location'] ?? '—',
-                    'Coordinates'=>$row['preview_coordinates'] ?? '—', 'Reported at'=>$row['preview_reported_at'] ?? '—'];
+                    'Reported at'=>$row['preview_reported_at'] ?? '—'];
                 $row['attachments'] = $this->specificIncidentEvidenceRecords($incident)->map(fn ($item) => [
                     'name' => $item['name'] ?? $item['file_name'] ?? $item['filename'] ?? 'Evidence attachment',
                     'size' => $item['size'] ?? $item['file_size'] ?? '—',
                 ])->all();
-                $row['response_tasks'] = $this->specificIncidentOfficialTaskRecords($incident)->all();
             } elseif ($kind === 'distress') {
                 $alert = MobileEmergencyAlert::query()->findOrFail($id);
                 $r = $this->specificSosReportData($alert)['sosReport'];
-                $details = ['Source'=>$r['source'], 'Location accuracy'=>$r['accuracy'], 'Latitude'=>$r['latitude'],
-                    'Longitude'=>$r['longitude'], 'Acknowledged by'=>$r['acknowledged_by'], 'Acknowledged at'=>$r['acknowledged_at'],
+                $details = ['Source'=>$r['source'], 'Location accuracy'=>$r['accuracy'], 'Acknowledged by'=>$r['acknowledged_by'], 'Acknowledged at'=>$r['acknowledged_at'],
                     'Resolved by'=>$r['resolved_by'], 'Resolved at'=>$r['resolved_at']];
             } elseif ($kind === 'feedback') {
                 $feedback = ResidentComplaint::query()->findOrFail($id);
@@ -286,10 +290,16 @@ class ReportController extends Controller
     private function websiteReportData(
         Request $request
     ): array {
-        $data =
-            $this->reportData(
-                $request
-            );
+        $data = $this->reportData($request);
+        if (isset($data['records']) && is_array($data['records'])) {
+            $data['records'] = array_map(function (array $row): array {
+                foreach (['barangay', 'preview_location'] as $key) {
+                    if (isset($row[$key])) $row[$key] = \App\Support\WebsiteLocationLabel::display($row[$key]);
+                }
+                unset($row['preview_coordinates']);
+                return $row;
+            }, $data['records']);
+        }
         return $data;
     }
 
@@ -964,7 +974,6 @@ public function downloadIncidentPdf(
                 'updated_at' => $this->formatDateTime($incident->updated_at),
             ],
             'evidenceRecords' => $this->specificIncidentEvidenceRecords($incident),
-            'tanodTaskRecords' => $this->specificIncidentTanodTaskRecords($incident)->concat($this->specificIncidentOfficialTaskRecords($incident)),
         ];
     }
 
@@ -1679,81 +1688,7 @@ public function downloadIncidentPdf(
         return collect();
     }
 
-    private function specificIncidentOfficialTaskRecords(Incident $incident)
-    {
-        if (! Schema::hasTable('official_work_tasks') || ! Schema::hasTable('official_work_responses')) {
-            return collect();
-        }
-        return DB::table('official_work_tasks')->where('incident_id', $incident->id)->latest()->get()->map(function ($task) {
-            $responses = DB::table('official_work_responses as r')->leftJoin('users as u', 'u.id', '=', 'r.user_id')->where('r.task_id', $task->id)->select('r.*', 'u.name as responder_name')->get();
-            return [
-                'task_id' => $task->id, 'title' => 'Official: '.$task->title,
-                'status' => ucfirst($task->status), 'created_at' => $this->formatDateTime($task->created_at),
-                'responses' => $responses->map(fn ($r) => [
-                    'responder_name' => $r->responder_name ?? 'Former account',
-                    'response_status' => ucfirst($r->response_status),
-                    'response_note' => $r->response_note ?: '—',
-                    'responded_at' => $this->formatDateTime($r->responded_at),
-                ]),
-            ];
-        });
-    }
 
-    private function specificIncidentTanodTaskRecords(Incident $incident)
-    {
-        if (
-            ! Schema::hasTable('tanod_tasks')
-            || ! Schema::hasColumn('tanod_tasks', 'incident_id')
-        ) {
-            return collect();
-        }
-
-        return TanodTask::query()
-            ->with([
-                'responses.user:id,name',
-                'responses.employee.user:id,name',
-            ])
-            ->where('incident_id', $incident->id)
-            ->latest()
-            ->get()
-            ->map(function (TanodTask $task) {
-                return [
-                    'task_id' => $task->id,
-                    'title' => $task->title
-                        ?: 'Legacy task #' . $task->id,
-                    'status' => ucfirst(str_replace(
-                        '_',
-                        ' ',
-                        (string) ($task->status ?: '—')
-                    )),
-                    'created_at' => $this->formatDateTime(
-                        $task->created_at
-                    ),
-                    'responses' => $task->responses
-                        ->map(function ($response) {
-                            return [
-                                'responder_name' => $response->user?->name
-                                    ?? $response->employee?->user?->name
-                                    ?? 'Legacy responder',
-                                'response_status' => ucfirst(str_replace(
-                                    '_',
-                                    ' ',
-                                    (string) ($response->response_status ?: 'pending')
-                                )),
-                                'response_note' => trim(
-                                    (string) ($response->response_note ?? '')
-                                ) ?: '—',
-                                'responded_at' => $this->formatDateTime(
-                                    $response->responded_at
-                                    ?? $response->updated_at
-                                    ?? null
-                                ),
-                            ];
-                        })
-                        ->values(),
-                ];
-            });
-    }
     private function incidentBaseQuery(
         Carbon $startDate,
         Carbon $endDate

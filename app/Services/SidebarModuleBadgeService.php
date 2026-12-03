@@ -37,7 +37,7 @@ class SidebarModuleBadgeService
 
     /** @var list<string> */
     private const MODULES = [
-        'dashboard', 'incidents', 'distress', 'alerts', 'roster', 'tasks', 'tanod-alerts', 'tanods',
+        'dashboard', 'incidents', 'distress', 'alerts', 'roster', 'tanod-alerts', 'tanods',
         'tanod-tasks', 'announcements', 'emergency-mode',
         'resident-complaints', 'map', 'reports', 'users', 'activity-logs',
     ];
@@ -53,15 +53,15 @@ class SidebarModuleBadgeService
     {
         $routes = match (strtolower(trim((string) $user->role))) {
             'admin' => [
-                'admin.dashboard', 'admin.incidents.index',
+                'admin.dashboard', 'admin.incidents.index', 'admin.mobile-sos.index',
                 'admin.announcements.index',
                 'admin.emergency-mode.index', 'admin.resident-complaints.index',
                 'admin.map.index', 'admin.reports.index', 'admin.users.index',
                 'admin.activity-logs.index',
             ],
             'official', 'dao' => [
-                'official.dashboard', 'official.incidents.index',
-                'official.alerts.index', 'official.roster.index', 'official.tasks.index', 'official.announcements.index',
+                'official.dashboard', 'official.incidents.index', 'official.mobile-sos.index',
+                'official.roster.index', 'official.announcements.index',
                 'official.emergency-mode.index',
                 'official.resident-complaints.index', 'official.map.index', 'official.reports.index',
             ],
@@ -108,7 +108,7 @@ class SidebarModuleBadgeService
             }
         }
 
-        if (str_contains($routeName, 'distress-signal') || str_contains($routeName, 'distress-signals')) {
+        if (str_contains($routeName, 'distress-signal') || str_contains($routeName, 'distress-signals') || str_contains($routeName, '.mobile-sos.') || $routeName === 'emergency-alerts.show') {
             return 'distress';
         }
 
@@ -179,19 +179,21 @@ class SidebarModuleBadgeService
 
         // Existing historical records have never been explicitly marked unread.
         // Start each user's counters from their first website visit after upgrade.
+        $missing = [];
         foreach ($modules as $module) {
             if (array_key_exists($module, $rows)) {
                 continue;
             }
 
-            DB::table('sidebar_module_reviews')->insertOrIgnore([
+            $missing[] = [
                 'user_id' => $user->id,
                 'module' => $module,
                 'reviewed_at' => $now,
                 'created_at' => $now,
                 'updated_at' => $now,
-            ]);
+            ];
         }
+        if ($missing) DB::table('sidebar_module_reviews')->insertOrIgnore($missing);
 
         // Only a real GET of an authorized module route acknowledges a visit.
         // The standalone AJAX counter endpoint never marks anything as reviewed.
@@ -204,10 +206,9 @@ class SidebarModuleBadgeService
                 ->update(['reviewed_at' => $now, 'updated_at' => $now]);
         }
 
-        $reviews = DB::table('sidebar_module_reviews')
-            ->where('user_id', $user->id)
-            ->whereIn('module', $modules)
-            ->pluck('reviewed_at', 'module');
+        $reviews = $missing || ($markVisited && $visitedModule && in_array($visitedModule, $modules, true) && ! $this->isPrefetch())
+            ? DB::table('sidebar_module_reviews')->where('user_id', $user->id)->whereIn('module', $modules)->pluck('reviewed_at', 'module')
+            : $rows;
 
         $counts = [];
         foreach ($modules as $module) {
@@ -248,9 +249,7 @@ class SidebarModuleBadgeService
                     : 0,
                 'alerts', 'tanod-alerts' => $this->tanodAlertCount($user, $since),
                 'roster' => Schema::hasTable('official_work_duty')
-                    ? DB::table('official_work_duty')->whereIn('user_id', OfficialWorkService::activeOfficials()->select('id'))->where('updated_at', '>', $since)->count() : 0,
-                'tasks' => Schema::hasTable('official_work_tasks')
-                    ? DB::table('official_work_tasks')->where('updated_at', '>', $since)->count() : 0,
+                    ? DB::table('official_work_duty')->whereIn('user_id', OfficialRosterService::activeOfficials()->select('id'))->where('updated_at', '>', $since)->count() : 0,
                 'tanods' => Schema::hasTable('tanod_profiles')
                     ? TanodProfile::query()->where('updated_at', '>', $since)->count()
                     : 0,

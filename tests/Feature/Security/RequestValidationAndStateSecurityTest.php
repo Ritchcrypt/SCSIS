@@ -195,58 +195,27 @@ class RequestValidationAndStateSecurityTest extends TestCase
         );
     }
 
-    public function test_terminal_official_task_cannot_be_changed_to_another_terminal_status(): void
+    public function test_retired_task_mutations_cannot_change_historical_records(): void
     {
-        /** @var User $official */
-        $official = $this->activeUser(
-            'official'
-        );
-
+        $official = $this->activeUser('official');
         $task = DB::table('official_work_tasks')->insertGetId([
             'created_by' => $official->id,
-            'title' => 'Closed patrol task',
-            'description' => null,
-            'location' => null,
-            'task_datetime' => now(),
-            'due_at' => null,
+            'title' => 'Historical patrol task',
             'priority' => 'normal',
             'status' => 'closed',
             'created_at' => now(),
             'updated_at' => now(),
         ]);
-
-        $response = $this
-            ->actingAs($official)
-            ->from(
-                route(
-                    'official.tasks.index'
-                )
-            )
-            ->patch(
-                route(
-                    'official.tasks.status',
-                    $task
-                ),
-                ['status' => 'cancelled']
-            );
-
-        $response->assertRedirect(
-            route(
-                'official.tasks.index'
-            )
-        );
-
-        $response->assertSessionHasErrors(
-            'status'
-        );
-
-        $this->assertDatabaseHas(
-            'official_work_tasks',
-            [
-                'id' => $task,
-                'status' => 'closed',
-            ]
-        );
+        $this->actingAs($official)->patchJson('/official/tasks/'.$task.'/status', [
+            'status' => 'cancelled',
+        ])->assertNotFound();
+        $this->patchJson('/official/tasks/'.$task.'/respond', [
+            'response_status' => 'accepted',
+        ])->assertNotFound();
+        $this->assertDatabaseHas('official_work_tasks', ['id' => $task, 'status' => 'closed']);
+        $this->assertDatabaseMissing('activity_logs', [
+            'actor_id' => $official->id, 'event' => 'official_task.status_updated',
+        ]);
     }
 
     private function activeUser(

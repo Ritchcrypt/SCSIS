@@ -33,6 +33,9 @@ final class WebsiteSidebarFirstPaintTest extends TestCase
         $this->assertStringContainsString('$sidebarFirstPaintArtwork ?: $sidebarBackgroundUrl', $layout);
         $this->assertStringContainsString('$sidebarBackgroundUrl && !$sidebarFirstPaintArtwork', $layout);
         $this->assertStringContainsString("setAttribute('data-tn-sidebar-motion', 'user')", $layout);
-        $this->assertStringContainsString("#adminSidebar:not([data-tn-sidebar-motion='user'])", $shared);
+        $this->assertMatchesRegularExpression("~html\[data-theme\]:not\(\[data-tn-sidebar-boot\]\)\s*:has\(> #adminSidebar\[data-tn-sidebar-motion='user'\] \+ #adminMainContent\)\s*\{\s*transition: --tn-sidebar-reveal~", $shared);
+        $this->assertStringContainsString("html[data-tn-sidebar-boot] :is(#adminSidebar, #adminMainContent, #notificationBackdrop) { transition: none !important; }", $shared);
+        $this->assertStringContainsString("document.addEventListener('livewire:navigating', prepareSidebar)", $shared);
+        $this->assertStringContainsString("sidebar.removeAttribute('data-tn-sidebar-motion')", $layout);
     }
 }

@@ -7,9 +7,18 @@
 /storage/pail
 /vendor
 .DS_Store
+# Runtime environments and local credentials (only sanitized root templates belong in Git).
 .env
-.env.backup
-.env.production
+.env.*
+!/.env.example
+!/.env.production.example
+.envrc
+.envrc.local
+*firebase-adminsdk*.json
+*service-account*.json
+*service_account*.json
+credentials.json
+client_secret*.json
 .phpactor.json
 .phpunit.result.cache
 Homestead.json

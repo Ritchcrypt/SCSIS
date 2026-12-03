@@ -1,13 +1,17 @@
 <x-layouts.auth>
     <div class="flex flex-col gap-6">
+
         <div>
             <p class="text-xs font-black uppercase tracking-[0.18em] text-red-700">
                 Emergency Response
             </p>
 
-            <h1 class="mt-2 text-2xl font-black text-slate-950">
+            <div class="tn-module-title-row">
+    @include('components.module-back-button', ['href' => route(auth()->check() ? 'dashboard' : 'login'), 'label' => auth()->check() ? 'Back to Dashboard' : 'Back to Login'])
+    <h1 class="mt-2 text-2xl font-black text-slate-950">
                 Send a Distress Signal
             </h1>
+</div>
 
             <p class="mt-2 text-sm leading-6 text-slate-600">
                 Send your identity, mobile number, emergency details, and current location to TabangNow responders.
@@ -190,23 +194,7 @@
             </button>
         </form>
 
-        <div class="flex flex-wrap items-center justify-center gap-4 text-sm">
-            @auth
-                <a
-                    href="{{ route('dashboard') }}"
-                    class="font-bold text-blue-700 hover:text-blue-900"
-                >
-                    Return to Dashboard
-                </a>
-            @else
-                <a
-                    href="{{ route('login') }}"
-                    class="font-bold text-blue-700 hover:text-blue-900"
-                >
-                    Return to Login
-                </a>
-            @endauth
-        </div>
+
     </div>
 
     <script>
@@ -257,7 +245,7 @@
                 }
 
                 status.textContent =
-                    `Location ready: ${Number(latitude.value).toFixed(6)}, ${Number(longitude.value).toFixed(6)}`;
+                    'Location ready';
 
                 status.className =
                     'mt-1 text-xs font-bold leading-5 text-emerald-700';

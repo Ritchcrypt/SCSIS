@@ -133,6 +133,22 @@ class AnnouncementController extends Controller
         ]);
     }
 
+    public function managePresets(Request $request): RedirectResponse
+    {
+        abort_unless($request->user()?->isAdmin() && Gate::allows('create', Announcement::class), 403);
+        abort_unless(Schema::hasTable(\App\Support\WebsiteAnnouncementPresets::TABLE), 503);
+        $request->session()->flash('tn_announcement_manage', true);
+        $action = $request->validate(['preset_action'=>['required',Rule::in(['save','remove'])]])['preset_action'];
+        if ($action === 'save') {
+            $data = $request->validate(['preset_title'=>['required','string','max:255'],'preset_content'=>['required','string','max:5000']]);
+            $key = \App\Support\WebsiteAnnouncementPresets::save($data['preset_title'], $data['preset_content']);
+            return redirect()->route('admin.announcements.index')->with('tn_announcement_picked', $key)->with('success','Announcement template saved.');
+        }
+        $data = $request->validate(['preset_key'=>['required','string','max:64']]);
+        \App\Support\WebsiteAnnouncementPresets::remove($data['preset_key']);
+        return redirect()->route('admin.announcements.index')->with('success','Announcement template removed.');
+    }
+
     public function store(Request $request): RedirectResponse
     {
         Gate::authorize('create', Announcement::class);
@@ -148,10 +164,30 @@ class AnnouncementController extends Controller
             ]);
         }
 
+        // The picker owns category/priority defaults; neither checkbox is inferred from a preset.
+        if ($request->has('announcement_preset_key')) {
+            $picked = $request->validate(['announcement_preset_key'=>['required','string','max:64']]);
+            $request->merge(\App\Support\WebsiteAnnouncementPresets::postingDefaults($picked['announcement_preset_key']));
+        }
+
+        // A bulk emergency broadcast is an explicit DERU-only action, not a template side effect.
+        $request->validate(['resident_emergency_broadcast' => ['sometimes', 'boolean']]);
+        $residentBroadcast = $request->boolean('resident_emergency_broadcast');
+        if ($residentBroadcast) {
+            abort_unless($request->user()->isAdmin(), 403);
+            $request->merge([
+                'category' => $request->input('category') === 'calamity' ? 'calamity' : 'emergency',
+                'priority' => 'emergency',
+                'audience' => 'residents',
+                'barangay_ids' => $this->officialBarangays()->pluck('id')->all(),
+                'activate_calamity_mode' => false,
+            ]);
+        }
+
         $validated = $request->validate([
             'title' => ['required', 'string', 'max:255'],
             'content' => ['required', 'string', 'max:5000'],
-            'photo' => ['nullable', 'file', new SecureUploadedFile('announcement_photo')],
+            'photo' => ['nullable', 'file', new SecureUploadedFile('announcement_photo', website: true)],
             'category' => [
                 'required',
                 Rule::in(array_keys($this->categories())),
@@ -212,7 +248,6 @@ class AnnouncementController extends Controller
             $validated['category'] = 'calamity';
             $validated['priority'] = 'emergency';
             $audience = 'everyone';
-            $showInWeatherFeed = true;
         }
 
         $announcementData = [
@@ -339,7 +374,7 @@ class AnnouncementController extends Controller
         $validated = $request->validate([
             'title' => ['required', 'string', 'max:255'],
             'content' => ['required', 'string', 'max:5000'],
-            'photo' => ['nullable', 'file', new SecureUploadedFile('announcement_photo')],
+            'photo' => ['nullable', 'file', new SecureUploadedFile('announcement_photo', website: true)],
             'category' => ['required', Rule::in(array_keys($this->categories()))],
             'priority' => ['required', Rule::in(array_keys($this->priorities()))],
         ]);

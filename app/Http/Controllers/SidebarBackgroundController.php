@@ -110,7 +110,7 @@ final class SidebarBackgroundController extends Controller
     public function update(Request $request): RedirectResponse
     {
         $this->authorizeEditor($request);
-        $request->validate(['sidebar_background'=>['required','image','mimes:jpg,jpeg,png,webp','max:5120','dimensions:max_width=4096,max_height=4096',new SecureUploadedFile('sidebar_background')]]);
+        $request->validate(['sidebar_background'=>['required','image','mimes:jpg,jpeg,png,webp','max:'.SecureUploadedFile::WEBSITE_MAX_KILOBYTES,'dimensions:max_width=4096,max_height=4096',new SecureUploadedFile('sidebar_background', website: true)]]);
         // The field accepts portrait images; use explicit dimension comparison rather than exact aspect ratio.
         $file=$request->file('sidebar_background');
         $size=@getimagesize($file->getRealPath());

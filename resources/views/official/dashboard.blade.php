@@ -1,17 +1,17 @@
 @extends('layouts.admin')
 
 @section('content')
-    <section class="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-5">
+    <section data-tn-dashboard-metrics class="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-5">
         <a href="{{ route('official.incidents.index') }}" class="group block rounded-2xl border border-blue-300 bg-blue-50 p-6 shadow-sm transition-all duration-200 ease-out hover:-translate-y-1 hover:border-blue-500 hover:shadow-lg focus:outline-none focus:ring-2 focus:ring-blue-300">
             <div class="mb-5 flex h-12 w-12 items-center justify-center rounded-xl bg-blue-100 text-blue-700">📄</div>
             <p class="text-4xl font-bold text-slate-900">{{ $totalIncidents }}</p>
             <div class="mt-2 flex items-center justify-between gap-3"><p class="text-sm font-semibold text-blue-800">Total Incidents</p></div>
         </a>
 
-        <a href="{{ route('official.incidents.index') }}" class="group block rounded-2xl border border-amber-300 bg-amber-50 p-6 shadow-sm transition-all duration-200 ease-out hover:-translate-y-1 hover:border-amber-500 hover:shadow-lg focus:outline-none focus:ring-2 focus:ring-amber-300">
-            <div class="mb-5 flex h-12 w-12 items-center justify-center rounded-xl bg-amber-100 text-amber-700">🕒</div>
+        <a href="{{ route('official.incidents.index') }}" class="group block rounded-2xl border border-blue-300 bg-blue-50 p-6 shadow-sm transition-all duration-200 ease-out hover:-translate-y-1 hover:border-blue-500 hover:shadow-lg focus:outline-none focus:ring-2 focus:ring-blue-300">
+            <div class="mb-5 flex h-12 w-12 items-center justify-center rounded-xl bg-blue-100 text-blue-700">🕒</div>
             <p class="text-4xl font-bold text-slate-900">{{ $activeIncidents }}</p>
-            <div class="mt-2 flex items-center justify-between gap-3"><p class="text-sm font-semibold text-amber-800">Active Incidents</p></div>
+            <div class="mt-2 flex items-center justify-between gap-3"><p class="text-sm font-semibold text-blue-800">Active Incidents</p></div>
         </a>
 
         <a href="{{ route('official.incidents.index') }}" class="group block rounded-2xl border border-red-300 bg-red-50 p-6 shadow-sm transition-all duration-200 ease-out hover:-translate-y-1 hover:border-red-500 hover:shadow-lg focus:outline-none focus:ring-2 focus:ring-red-300">
@@ -28,7 +28,7 @@
 
         <div class="tn-duty-monitor group block rounded-2xl border border-violet-300 bg-violet-50 p-6 shadow-sm transition-all duration-200 ease-out hover:-translate-y-1 hover:border-violet-500 hover:shadow-lg">
             <div class="mb-5 flex h-12 w-12 items-center justify-center rounded-xl bg-violet-100 text-violet-700">👥</div>
-            <p class="text-4xl font-bold text-slate-900">{{ \App\Services\OfficialWorkService::onDutyCount() }}</p>
+            <p class="text-4xl font-bold text-slate-900">{{ \App\Services\OfficialRosterService::onDutyCount() }}</p>
             <div class="mt-2 flex items-center justify-between gap-3"><p class="text-sm font-semibold text-violet-800">Officials On Duty</p></div>
         </div>
     </section>

@@ -5,19 +5,19 @@
 @section('content')
 <div class="space-y-6">
     <div>
-        <a href="{{ route('admin.activity-logs.index', request()->query()) }}"
-           class="inline-flex items-center text-sm font-semibold text-blue-600 transition hover:text-blue-700">
-            ← Back to Activity Logs
-        </a>
 
-        <div class="mt-4">
+
+        <div class="">
             <p class="text-sm font-semibold uppercase tracking-[0.18em] text-blue-600">
                 Read-only audit record
             </p>
 
-            <h2 class="mt-1 text-2xl font-bold text-slate-900">
+            <div class="tn-module-title-row">
+    @include('components.module-back-button', ['href' => route('admin.activity-logs.index', request()->query()), 'label' => 'Back to Activity Logs'])
+    <h2 class="mt-1 text-2xl font-bold text-slate-900">
                 {{ \Illuminate\Support\Str::headline(str_replace('.', ' ', $activityLog->event)) }}
             </h2>
+</div>
 
             <p class="mt-2 max-w-3xl text-sm text-slate-600">
                 {{ $activityLog->description }}

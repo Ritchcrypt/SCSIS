@@ -14,12 +14,16 @@
     .secret{font-family:ui-monospace,monospace;overflow-wrap:anywhere;padding:12px;background:#f2f5f9;border:1px solid #d5dfe9;border-radius:8px}
     .alert{padding:12px;background:#fff4d6;border-radius:8px}.success{padding:12px;background:#e8f7ec;border-radius:8px}
     .codes{font-family:monospace;columns:2}a{color:#1556ad}section{margin:20px 0}
+    .tn-module-back{display:inline-flex;align-items:center;gap:8px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;padding:8px 12px;font-size:14px;font-weight:600;color:#334155;text-decoration:none;margin-bottom:12px}.tn-module-back:hover{background:#f1f5f9}.tn-module-back:focus-visible{outline:2px solid #2563eb;outline-offset:2px}.tn-module-back svg{width:16px;height:16px;flex-shrink:0}
   </style>
 </head>
 <body>
 <main>
-  <p><a href="{{ route('profile.edit') }}">Back to Profile</a></p>
-  <h1>Account security</h1>
+
+  <div class="tn-module-title-row">
+    @include('components.module-back-button', ['href' => route('profile.edit'), 'label' => 'Back to Profile'])
+    <h1>Account security</h1>
+</div>
   <p>Protect your TabangNow account with an authenticator app. Available to DERU, Official and Resident users. Once enabled, the website and mobile app will both request a new 6-digit code when you sign in.</p>
   @if(session('status'))<p class="success">{{ session('status') }}</p>@endif
   @if($errors->any())<div class="alert">@foreach($errors->all() as $error)<p>{{ $error }}</p>@endforeach</div>@endif
@@ -80,5 +84,7 @@
   @endif
   <p><small>Lost both authenticator and recovery codes? Contact authorized DERU staff for a documented identity-verification recovery procedure. Do not send passwords or codes over chat.</small></p>
 </main>
+@include('components.website-action-labels')
+@include('components.website-rounded-selects')
 </body>
 </html>

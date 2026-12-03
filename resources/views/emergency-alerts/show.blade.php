@@ -16,12 +16,7 @@
         </div>
     @endif
 
-    <div>
-        <a href="{{ route($mobileSosIndexRoute) }}"
-           class="inline-flex items-center gap-2 text-sm font-bold text-slate-600 hover:text-slate-900">
-            ← Back to Distress Signal
-        </a>
-    </div>
+
 
     <div class="rounded-2xl border border-red-200 bg-red-50 p-6 shadow-sm">
         <div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
@@ -29,9 +24,12 @@
                 <p class="text-sm font-bold uppercase tracking-[0.18em] text-red-700">
                     Distress Signal Alert
                 </p>
-                <h1 class="mt-2 text-2xl font-black text-slate-950">
+                <div class="tn-module-title-row">
+    @include('components.module-back-button', ['href' => route($mobileSosIndexRoute), 'label' => 'Back to Distress Signal'])
+    <h1 class="mt-2 text-2xl font-black text-slate-950">
                     {{ $alert->alert_code }}
                 </h1>
+</div>
                 <p class="mt-2 text-sm text-slate-700">
                     Triggered {{ optional($alert->triggered_at)->format('M d, Y h:i:s A') ?? 'Unknown time' }}
                 </p>
@@ -96,14 +94,7 @@
                             {{ $alert->location_source === 'last_known' ? 'Last known device location' : 'Current device GPS' }}
                         </dd>
                     </div>
-                    <div>
-                        <dt class="font-semibold text-slate-500">Latitude</dt>
-                        <dd class="mt-1 font-mono text-slate-900">{{ $alert->latitude }}</dd>
-                    </div>
-                    <div>
-                        <dt class="font-semibold text-slate-500">Longitude</dt>
-                        <dd class="mt-1 font-mono text-slate-900">{{ $alert->longitude }}</dd>
-                    </div>
+
                     <div>
                         <dt class="font-semibold text-slate-500">Accuracy</dt>
                         <dd class="mt-1 text-slate-900">
@@ -127,7 +118,11 @@
     </div>
 
     <section class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-        <h2 class="text-lg font-black text-slate-900">Response</h2>
+        <div class="flex flex-wrap items-start justify-between gap-3">
+            <div><h2 class="text-lg font-black text-slate-900">Response</h2>
+                <p class="mt-1 text-sm text-slate-600">{{ $rosterOnDuty ?? 0 }} official(s) on duty. @if(auth()->user()->isOfficial()) Your duty: {{ ($responderOnDuty ?? false) ? 'On duty' : 'Off duty' }}. @endif All authorized staff may respond to emergencies.</p></div>
+            @if(auth()->user()->isOfficial()) <a href="{{ route('official.roster.index') }}" class="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-blue-700">Official Roster</a> @endif
+        </div>
 
         <div class="mt-5 flex flex-wrap gap-3">
             @if ($alert->status !== 'resolved' && $alert->status !== 'acknowledged')

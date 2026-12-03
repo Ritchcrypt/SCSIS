@@ -58,6 +58,7 @@ class NotificationBellService
                 ->map(fn (UserNotification $n) => [
                     'event' => $n->web_audio_event,
                     'id' => (int) $n->id,
+                    'issued_at_ms' => \Illuminate\Support\Carbon::parse($n->web_audio_event_at)->getTimestampMs(),
                     'tier' => (int) $n->web_audio_actor_id === (int) $user->id ? 'silent' : app(FirebasePushService::class)->resolveAlertTier($n),
                     'channel' => $n->type === 'mobile_emergency' ? 'emergency' : 'ordinary',
                 ])->values();
@@ -106,12 +107,14 @@ class NotificationBellService
             return $this->forUser($user);
         }
 
-        $unread = $this->latestUnreadNotifications($user);
+        $all = $this->latestUnreadNotifications($user, false, false);
+        $unread = $all->filter(fn (UserNotification $notification) => ! $notification->is_read)
+            ->unique(fn (UserNotification $notification) => $this->notificationGroupKey($notification))->values();
         $unreadIds = $unread->pluck('id')->flip();
 
         // Preserve the existing one-card-per-source grouping. Prefer an unread
         // record when a group contains both read and unread records.
-        $history = $unread->concat($this->latestUnreadNotifications($user, false))
+        $history = $unread->concat($all)
             ->unique(fn (UserNotification $notification) => $this->notificationGroupKey($notification))
             ->sortByDesc('id')
             ->values();
@@ -245,7 +248,7 @@ class NotificationBellService
         ];
     }
 
-    private function latestUnreadNotifications(User $user, bool $unreadOnly = true): Collection
+    private function latestUnreadNotifications(User $user, bool $unreadOnly = true, bool $group = true): Collection
     {
         if (! Schema::hasColumn('notifications', 'user_id')) {
             return collect();
@@ -279,10 +282,8 @@ class NotificationBellService
 
         $query->orderByDesc('id');
 
-        return $query
-            ->get()
-            ->unique(fn (UserNotification $notification) => $this->notificationGroupKey($notification))
-            ->values();
+        $records = $query->get();
+        return $group ? $records->unique(fn (UserNotification $notification) => $this->notificationGroupKey($notification))->values() : $records;
     }
 
     private function notificationGroupKey(UserNotification $notification): string

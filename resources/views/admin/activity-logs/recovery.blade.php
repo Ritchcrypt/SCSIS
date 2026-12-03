@@ -4,14 +4,18 @@
 
 @section('content')
 <div class="space-y-6">
+
     <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
             <p class="text-sm font-semibold uppercase tracking-[0.18em] text-blue-600">
                 Activity Logs · Recovery
             </p>
-            <h2 class="mt-1 text-2xl font-bold text-slate-900">
+            <div class="tn-module-title-row">
+    @include('components.module-back-button', ['href' => route('admin.activity-logs.index'), 'label' => 'Back to Activity Logs'])
+    <h2 class="mt-1 text-2xl font-bold text-slate-900">
                 Deleted Data Recovery
             </h2>
+</div>
             <p class="mt-2 max-w-3xl text-sm text-slate-600">
                 Restore supported application records deleted through TabangNow. Recovery snapshots are private and available only to active DERU accounts.
             </p>
@@ -33,10 +37,6 @@
                 </button>
             </form>
 
-            <a href="{{ route('admin.activity-logs.index') }}"
-               class="inline-flex min-h-11 items-center justify-center rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 shadow-sm transition hover:bg-slate-50">
-                Back to Activity Logs
-            </a>
         </div>
     </div>
 
@@ -58,9 +58,9 @@
     @endif
 
     <div class="grid gap-4 sm:grid-cols-2">
-        <div class="rounded-2xl border border-amber-200 bg-amber-50 p-5 shadow-sm">
-            <p class="text-sm font-semibold text-amber-700">Recoverable</p>
-            <p class="mt-1 text-3xl font-bold text-amber-900">{{ number_format($summary['recoverable']) }}</p>
+        <div class="rounded-2xl border border-blue-200 bg-blue-50 p-5 shadow-sm">
+            <p class="text-sm font-semibold text-blue-700">Recoverable</p>
+            <p class="mt-1 text-3xl font-bold text-blue-900">{{ number_format($summary['recoverable']) }}</p>
         </div>
         <div class="rounded-2xl border border-green-200 bg-green-50 p-5 shadow-sm">
             <p class="text-sm font-semibold text-green-700">Restored</p>

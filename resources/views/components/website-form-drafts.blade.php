@@ -1,3 +1,4 @@
+@include('components.website-action-labels')
 @php
     // Use a one-way, server-keyed scope, not the session ID or any credential.
     $tnDraftScope = auth()->check()
@@ -13,7 +14,7 @@
     window.__tnWebsiteDraftsV1 = true;
     const storageKey = 'tn.website-drafts.v1';
     const lifetime = 2 * 60 * 60 * 1000;
-    const maxBytes = 60 * 1024 * 1024;
+    const maxBytes = 100 * 1024 * 1024; // Up to five 20 MB evidence files.
     const states = new WeakMap();
     const active = new Set();
     let context = null, dbPromise = null, initialization = Promise.resolve();
@@ -118,7 +119,7 @@
         state.pending = state.pending.catch(() => {}).then(async () => {
             if (state.closed || generation !== state.generation) return;
             const total = Object.values(snap.files).flat().reduce((sum,f) => sum + f.size, 0);
-            if (total > maxBytes) throw new Error('Selected attachments exceed the 60 MB draft limit.');
+            if (total > maxBytes) throw new Error('Selected attachments exceed the 100 MB draft limit.');
             const encrypted = {};
             for (const [name, selected] of Object.entries(snap.files)) {
                 const previous = state.cached[name];
@@ -185,8 +186,9 @@
                 else if (field?.kind === 'multiple' && el.tagName === 'SELECT') Array.from(el.options).forEach(option => { option.selected = field.value.includes(option.value); });
                 else if (field?.kind === 'value') el.value = field.value;
             }
-            const modal = state.form.closest('#announcementModal');
-            if (modal) { modal.classList.remove('hidden'); modal.classList.add('flex'); }
+            // Restore fields and attachments only. Draft recovery must never open
+            // a dialog after an unrelated delete, update, refresh or navigation.
+            // The form's own opener or validation response owns its visibility.
             if (state.form.querySelector('[data-welcome-photo-trigger]') && Object.values(decodedFiles).some(files => files.length)) {
                 state.retry.hidden = false;
             }
@@ -205,6 +207,11 @@
         state.note = document.createElement('span'); state.note.setAttribute('role','status'); state.note.setAttribute('aria-live','polite');
         state.discard = document.createElement('button'); state.discard.type='button'; state.discard.className='underline';state.discard.textContent='Discard saved draft';state.discard.hidden=true;
         state.retry = document.createElement('button'); state.retry.type='submit';state.retry.className='rounded-lg border px-3 py-1';state.retry.textContent='Submit restored photo';state.retry.hidden=true;
+        // Announcement drafts remain encrypted and recoverable without a visible status bar.
+        // Other forms retain their existing controls, including welcome-photo retry.
+        if (form.hasAttribute('data-tn-draft-quiet')) {
+            bar.style.setProperty('display', 'none', 'important');
+        }
         bar.append(state.note,state.discard,state.retry); form.append(bar);
         state.discard.addEventListener('click', async () => {
             state.closed=true; state.generation++;
@@ -249,8 +256,10 @@
                 await initialization.catch(()=>{});
                 await queue(state,snapshot(form));
                 if (!form.isConnected) return;
+                // Never substitute another action when the original button is gone.
+                if (submitter && (!submitter.isConnected || submitter.form !== form || submitter.disabled)) return;
                 resubmitting.add(form);
-                try { form.requestSubmit(submitter && submitter.form === form && !submitter.disabled ? submitter : undefined); }
+                try { form.requestSubmit(submitter || undefined); }
                 finally { resubmitting.delete(form); }
             } finally { preparing.delete(form); }
         })();

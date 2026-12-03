@@ -387,8 +387,8 @@ class NotificationOpenController extends Controller
     {
         $routeName = match ($role) {
 
-            'official', 'dao' => Route::has('official.alerts.index')
-                ? 'official.alerts.index'
+            'official', 'dao' => Route::has('official.incidents.index')
+                ? 'official.incidents.index'
                 : null,
 
 

@@ -64,11 +64,9 @@ class SystemBrandingController extends Controller
                 'nullable',
                 'image',
                 'mimes:jpg,jpeg,png,webp',
-                'max:5120',
+                'max:'.SecureUploadedFile::WEBSITE_MAX_KILOBYTES,
                 'dimensions:max_width=4096,max_height=4096',
-                new SecureUploadedFile(
-                    'branding_logo'
-                ),
+                new SecureUploadedFile('branding_logo', website: true),
             ],
             'remove_logo' => [
                 'nullable',
@@ -81,7 +79,7 @@ class SystemBrandingController extends Controller
             'system_subtitle.not_regex' => 'System subtitle is required.',
             'system_logo.image' => 'Logo must be an image file.',
             'system_logo.mimes' => 'Logo must be JPG, JPEG, PNG, or WEBP.',
-            'system_logo.max' => 'Logo must not exceed 5MB.',
+            'system_logo.max' => 'Logo must not exceed 20 MB.',
             'system_logo.dimensions' => 'Logo dimensions must not exceed 4096 × 4096 pixels.',
         ]);
 

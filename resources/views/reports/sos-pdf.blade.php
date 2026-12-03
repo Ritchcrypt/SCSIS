@@ -218,14 +218,6 @@
                 <td class="value">{{ $value('location_source') }}</td>
             </tr>
             <tr>
-                <td class="label">Latitude</td>
-                <td class="value">{{ $value('latitude') }}</td>
-            </tr>
-            <tr>
-                <td class="label">Longitude</td>
-                <td class="value">{{ $value('longitude') }}</td>
-            </tr>
-            <tr>
                 <td class="label">Reported Accuracy</td>
                 <td class="value">{{ $value('accuracy') }}</td>
             </tr>
@@ -260,7 +252,7 @@
 
     <div class="footer">
         Generated from the TabangNow SOS / Distress Signal responder record.
-        Location coordinates and response timestamps reflect the data stored by the system at generation time.
+        Response timestamps reflect the data stored by the system at generation time.
     </div>
 </body>
 </html>

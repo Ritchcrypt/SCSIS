@@ -300,14 +300,14 @@ html[data-theme='dark'] input.tn-password-input:-webkit-autofill {
 
 <div class="space-y-6">
     <div class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-        <a href="{{ route('dashboard') }}"
-           class="inline-flex text-sm font-semibold text-blue-700 hover:text-blue-900">
-            ← Back to Dashboard
-        </a>
 
-        <h1 class="mt-4 text-2xl font-bold text-slate-900">
+
+        <div class="tn-module-title-row">
+    @include('components.module-back-button', ['href' => route('dashboard'), 'label' => 'Back to Dashboard'])
+    <h1 class="mt-4 text-2xl font-bold text-slate-900">
             My Profile
         </h1>
+</div>
 
         <p class="mt-2 text-sm text-slate-600">
             Update your account information.
@@ -364,7 +364,7 @@ html[data-theme='dark'] input.tn-password-input:-webkit-autofill {
                                accept="image/jpeg,image/png,image/webp"
                                class="block w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm shadow-sm file:mr-4 file:rounded-lg file:border-0 file:bg-blue-50 file:px-4 file:py-2 file:text-sm file:font-bold file:text-blue-700 hover:file:bg-blue-100 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100">
 
-                        <p class="mt-2 text-xs text-slate-500">JPG, PNG, WEBP · Max 5 MB</p>
+                        <p class="mt-2 text-xs text-slate-500">JPG, PNG, WEBP · Max 20 MB</p>
 
                         @error('profile_photo')
                             <p class="mt-2 text-sm font-medium text-red-600">{{ $message }}</p>
@@ -455,9 +455,7 @@ html[data-theme='dark'] input.tn-password-input:-webkit-autofill {
                         name="barangay_id"
                         required
                         class="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100">
-                    <option value="">
-                        Select the barangay where you currently live
-                    </option>
+                    <option value="">Barangay</option>
 
                     @foreach (($barangays ?? []) as $barangay)
                         <option
@@ -611,7 +609,7 @@ html[data-theme='dark'] input.tn-password-input:-webkit-autofill {
                 <div class="flex justify-end gap-3">
                     <button type="button"
                             onclick="document.getElementById('selfResetPasswordPanel').classList.toggle('hidden')"
-                            class="inline-flex rounded-xl border border-yellow-300 bg-yellow-50 px-5 py-2.5 text-sm font-semibold text-yellow-700 hover:bg-yellow-100">
+                            class="inline-flex rounded-xl border border-blue-300 bg-blue-50 px-5 py-2.5 text-sm font-semibold text-blue-700 hover:bg-blue-100">
                         Reset Password
                     </button>
 
@@ -623,12 +621,12 @@ html[data-theme='dark'] input.tn-password-input:-webkit-autofill {
                 </div>
 
                 <div id="selfResetPasswordPanel"
-                     class="mt-5 hidden rounded-2xl border border-yellow-200 bg-yellow-50 p-5">
-                    <h2 class="text-lg font-bold text-yellow-800">
+                     class="mt-5 hidden rounded-2xl border border-blue-200 bg-blue-50 p-5">
+                    <h2 class="text-lg font-bold text-blue-800">
                         Reset Password
                     </h2>
 
-                    <p class="mt-1 text-sm text-yellow-700">
+                    <p class="mt-1 text-sm text-blue-700">
                         Update your password using your current password.
                     </p>
 
@@ -738,7 +736,7 @@ html[data-theme='dark'] input.tn-password-input:-webkit-autofill {
 
                         <div class="flex justify-end">
                             <button type="submit"
-                                    class="inline-flex rounded-xl bg-yellow-500 px-5 py-2.5 text-sm font-semibold text-white hover:bg-yellow-600">
+                                    class="inline-flex rounded-xl bg-blue-500 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-600">
                                 Save New Password
                             </button>
                         </div>
