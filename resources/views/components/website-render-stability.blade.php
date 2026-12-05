@@ -22,7 +22,7 @@
         --tn-sidebar-easing: cubic-bezier(.22,.68,.32,1);
     }
     html[data-theme] :has(> #adminSidebar + #adminMainContent) {
-        --tn-sidebar-width: 18rem;
+        --tn-sidebar-width: 16rem;
         --tn-sidebar-reveal: var(--tn-sidebar-width);
         transition: none !important;
     }
@@ -32,7 +32,7 @@
     }
     html[data-theme] #adminSidebar {
         box-sizing: border-box;
-        width: var(--tn-sidebar-width, 18rem) !important;
+        width: var(--tn-sidebar-width, 16rem) !important;
         translate: calc(var(--tn-sidebar-reveal) - var(--tn-sidebar-width)) 0 !important;
         transform: none !important;
     }
@@ -49,7 +49,7 @@
     /* Narrow screens remain an overlay drawer; the content does not slide. */
     @media (max-width: 767px) {
         html[data-theme] :has(> #adminSidebar + #adminMainContent) {
-            --tn-sidebar-width: min(18rem, calc(100vw - 24px));
+            --tn-sidebar-width: min(16rem, calc(100vw - 24px));
         }
         html[data-theme] #adminMainContent { padding-left: 0 !important; }
         html[data-theme] #notificationBackdrop { left: 0 !important; }

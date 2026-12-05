@@ -1,6 +1,9 @@
 {{-- Shared authenticated website presentation; no role, data or workflow changes. --}}
 <style id="tn-global-ui-consistency-v1">
 @media screen {
+    /* Author display rules must not override explicit hidden states. */
+    html body [hidden]:not([hidden="until-found"]), html body [x-cloak] { display: none !important; }
+
     html[data-theme] {
         --tn-ui-gutter: clamp(16px, 3vw, 32px);
         --tn-ui-header-gutter: clamp(12px, 3vw, 32px);

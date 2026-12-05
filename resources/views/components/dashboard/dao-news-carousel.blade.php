@@ -9,11 +9,10 @@
         <div role="alert" style="border:1px solid #b91c1c;border-radius:8px;padding:10px 14px;margin:10px 0;color:inherit;background:rgba(185,28,28,.08)">
             <strong>External news link was not saved.</strong>
             <span>{{ $errors->first() }}</span>
-            <span>Use an approved direct HTTPS publisher link and its actual publication date within the last 90 days.</span>
         </div>
     @elseif (session('dao_news_status') === 'Approved external link added for 60 days.')
         <div data-tn-c21-news-add-success role="status" style="border:1px solid #16803b;border-radius:8px;padding:10px 14px;margin:10px 0;color:inherit;background:rgba(22,128,59,.08)">
-            <strong>News link saved.</strong> Showing the newest approved news slide now. Select the center of the slide to open its publisher.
+            <strong>News link published.</strong>
         </div>
     @elseif (session('dao_news_status'))
         <div role="status" style="border:1px solid #64748b;border-radius:8px;padding:10px 14px;margin:10px 0;color:inherit;background:rgba(100,116,139,.08)">
@@ -46,6 +45,7 @@
     .tn-dao-ext-navigation--right { right:0; }
     .tn-dao-ext-navigation:focus-visible { outline: 3px solid #38bdf8; outline-offset:-3px; opacity:1; background:rgba(8,36,61,.18); }
     .tn-dao-ext-reader { position:absolute; z-index: 8; inset:0; width:100%; border:0; background:transparent; cursor:pointer; }
+    .tn-dao-ext-reader[hidden] { display:none !important; }
     .tn-dao-ext-reader:focus-visible { outline:3px solid #38bdf8; outline-offset:-4px; }
     .tn-dao-ext-counter { position:absolute; z-index: 9; bottom:11px; right:18px;
         font-size:11px; color:white; border-radius:16px; padding:4px 9px; background:rgba(7,23,46,.7); pointer-events:none; }
@@ -81,7 +81,8 @@
     const title = document.createElement('h2');
     const source = document.createElement('div'); source.className = 'tn-dao-ext-heading__source';
     heading.append(title,source); banner.append(heading);
-    const reader = document.createElement('button'); reader.type = 'button'; reader.className = 'tn-dao-ext-reader';
+    const reader = document.createElement('a'); reader.className = 'tn-dao-ext-reader';
+    reader.target = '_blank'; reader.rel = 'noopener noreferrer'; reader.hidden = true;
     reader.setAttribute('aria-label','Read Dao news at the publisher (opens in a new tab)'); banner.append(reader);
     const left = document.createElement('button'); left.type='button'; left.className = 'tn-dao-ext-navigation tn-dao-ext-navigation--left';
     left.setAttribute('aria-label','Previous news slide'); banner.append(left);
@@ -102,6 +103,14 @@
         active = (index + records.length + 1) % (records.length + 1);
         const story = records[active - 1];
         const showNews = !!story;
+        reader.removeAttribute('href'); reader.hidden = true;
+        if (story?.url) {
+            try {
+                const link = new URL(story.url);
+                if (link.protocol !== 'https:' || link.username || link.password) throw new Error('Invalid URL');
+                reader.href = link.href; reader.hidden = false;
+            } catch (_) { /* Invalid links remain disabled. */ }
+        }
         greeting.hidden = showNews;
         heading.hidden = !showNews;
         banner.classList.toggle('tn-dao-ext-active', showNews);
@@ -117,29 +126,17 @@
         counter.textContent = `${active + 1} / ${records.length + 1}`;
     };
     const change = (delta) => apply(active + delta);
-    const read = () => {
-        if (active === 0) return; // Welcome photo is not an article link.
-        const story = records[active - 1];
-        if (!story?.url) return;
-        try {
-            const link = new URL(story.url);
-            if (link.protocol !== 'https:' || link.username || link.password) return;
-            // No blocking browser popup: the slide itself clearly marks this
-            // as an external publisher. Keep HTTPS and safe new-tab isolation.
-            window.open(link.href, '_blank', 'noopener,noreferrer');
-        } catch (_) { /* Invalid external URLs are not opened. */ }
-    };
-    reader.addEventListener('click', read);
     left.addEventListener('click', () => change(-1));
     right.addEventListener('click', () => change(1));
-    let gesture=null;
+    let gesture=null; let suppressReadUntil=0;
+    reader.addEventListener('click', e => { if (Date.now() < suppressReadUntil) e.preventDefault(); });
     banner.addEventListener('touchstart', e=> { if(e.touches.length === 1) gesture={x:e.touches[0].clientX,y:e.touches[0].clientY}; },{passive:true});
     banner.addEventListener('touchend', e=>{
         if(!gesture || !e.changedTouches.length) return;
         const dx=e.changedTouches[0].clientX-gesture.x;
         const dy=e.changedTouches[0].clientY-gesture.y;
         gesture=null;
-        if(Math.abs(dx)>50 && Math.abs(dx)>Math.abs(dy)*1.3) change(dx<0 ? 1 : -1);
+        if(Math.abs(dx)>50 && Math.abs(dx)>Math.abs(dy)*1.3) { suppressReadUntil=Date.now()+350; change(dx<0 ? 1 : -1); }
     },{passive:true});
     banner.addEventListener('keydown', e=>{
         if(e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
@@ -149,11 +146,27 @@
     apply(document.querySelector('[data-tn-c21-news-add-success]') ? 1 : 0);
     const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
     if (!reduceMotion) {
-        const timer = window.setInterval(()=>{
-            if(document.visibilityState==='visible' && !banner.matches(':hover')
-               && !banner.contains(document.activeElement)) change(1);
-        },8000);
-        window.addEventListener('pagehide',()=>window.clearInterval(timer),{once:true});
+        let timer;
+        const stop = () => { window.clearInterval(timer); timer = undefined; };
+        const start = () => {
+            stop();
+            if (!banner.isConnected || document.hidden) return;
+            timer = window.setInterval(() => {
+                if (!banner.isConnected) { dispose(); return; }
+                if (!document.hidden && !banner.matches(':hover')
+                    && !banner.contains(document.activeElement)) change(1);
+            }, 8000);
+        };
+        const dispose = () => {
+            stop();
+            document.removeEventListener('visibilitychange', start);
+            document.removeEventListener('livewire:navigating', dispose);
+            window.removeEventListener('pagehide', dispose);
+        };
+        document.addEventListener('visibilitychange', start);
+        document.addEventListener('livewire:navigating', dispose, {once:true});
+        window.addEventListener('pagehide', dispose, {once:true});
+        start();
     }
 })();
 </script>
@@ -163,13 +176,21 @@
 @if (auth()->user()?->role === 'admin')
 <style>
 .tn-dao-curated-manager { margin: 12px 0 22px; padding: 12px 16px; border: 1px solid #94a3b850;
- border-radius: 10px; color: inherit; background: rgba(100,116,139,.07); }
+ border-radius: 16px; color: var(--tn-text-main, inherit); background: var(--tn-surface, rgba(100,116,139,.07)); }
 /* Explicit accessible disclosure buttons avoid nested <details> click issues. */
-.tn-dao-curated-manager summary { cursor: pointer; font-weight: 700; }
+ .tn-dao-curated-manager > summary { cursor:pointer; font-weight:700; display:flex; align-items:center; justify-content:space-between; gap:12px; list-style:none; }
+.tn-dao-curated-manager > summary::-webkit-details-marker { display:none; }
+.tn-dao-curated-manager > summary::after { content:"▾"; flex:0 0 1em; text-align:center; transition:transform .18s ease; }
+.tn-dao-curated-manager[open] > summary::after { transform:rotate(180deg); }
+@media (prefers-reduced-motion:reduce) { .tn-dao-curated-manager > summary::after { transition:none; } }
 .tn-dao-curated-manager [data-tn-news-panel][hidden] { display: none !important; }
 .tn-dao-curated-manager__toggle { width: 100%; text-align: left; font-weight: 700;
     padding: 7px 10px !important; background: transparent; border: 1px solid #94a3b850 !important;
     color: inherit; border-radius: 7px; cursor: pointer; }
+.tn-dao-curated-manager__toggle { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.tn-dao-curated-manager__toggle::after { content:"▾"; flex:0 0 1em; text-align:center; transition:transform .18s ease; }
+.tn-dao-curated-manager__toggle[aria-expanded="true"]::after { transform:rotate(180deg); }
+@media (prefers-reduced-motion:reduce) { .tn-dao-curated-manager__toggle::after { transition:none; } }
 .tn-dao-curated-manager__toggle:focus-visible { outline: 3px solid #38bdf8; outline-offset: 2px; }
 .tn-dao-curated-manager__panel { width: 100%; margin: 8px 0 0; padding: 8px 10px;
     border-left: 2px solid #94a3b880; }
@@ -177,9 +198,11 @@
 .tn-dao-curated-manager__form { display:flex; flex-wrap:wrap; gap:9px; align-items:end; }
 .tn-dao-curated-manager label { display:flex; flex-direction:column; font-size:12px; font-weight:600; gap:4px; }
 .tn-dao-curated-manager input:not([type="checkbox"]), .tn-dao-curated-manager select {
- padding:8px 10px; border:1px solid #94a3b8; border-radius:7px; background:var(--color-background,#fff); color:#111827; }
-.tn-dao-curated-manager__url { flex:1 1 280px; }
-.tn-dao-curated-manager button { padding:8px 12px; border:1px solid #64748b; border-radius:7px; cursor:pointer; }
+ padding:8px 10px; min-height:42px; border:1px solid var(--tn-border-strong,#94a3b8); border-radius:14px; background:var(--tn-surface,Canvas); color:var(--tn-text-main,CanvasText); box-sizing:border-box; min-width:0; max-width:100%; }
+.tn-dao-curated-manager__url { flex:1 1 280px; min-width:0; }
+.tn-dao-curated-manager__form > label { max-width:100%; }
+.tn-dao-curated-manager__agreement input { flex-shrink:0; }
+.tn-dao-curated-manager button { padding:8px 12px; border:1px solid var(--tn-border-strong,#64748b); border-radius:12px; min-height:42px; cursor:pointer; color:var(--tn-text-main,CanvasText); }
 .tn-dao-curated-manager__agreement { display:flex!important; flex-direction:row!important; width:100%; align-items:center; }
 .tn-dao-curated-manager__list { margin:12px 0 0; padding:0; list-style:none; }
 .tn-dao-curated-manager__list li { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:6px; font-size:12px; }
@@ -206,7 +229,7 @@
     }
 </style>
 <details class="tn-dao-curated-manager" @if($errors->any()) open @endif>
-  <summary>Manage external news links (DERU only)</summary>
+  <summary>News</summary>
   @php
     $daoNewsLinkService = app(\App\Services\DashboardDaoNewsService::class);
     $daoNewsStorageError = false;
@@ -224,24 +247,20 @@
   @unless($daoNewsStorageError)
   <form class="tn-dao-curated-manager__form" method="POST" action="{{ route('admin.dao-news-links.store') }}">
     @csrf
-    <label class="tn-dao-curated-manager__url">Original source URL (HTTPS)
-      <input type="url" name="url" maxlength="1800" required></label>
+    <label class="tn-dao-curated-manager__url">Publisher URL
+      <input type="url" name="url" maxlength="1800" value="{{ old('edit_id') || old('review_id') ? '' : old('url') }}" required></label>
     <label>Update category
       <select name="topic" required>
         @foreach(\App\Services\DashboardDaoNewsService::TOPICS as $topic)
-          <option value="{{ $topic }}">{{ $topic }}</option>
+          <option value="{{ $topic }}" @selected(!old('edit_id') && !old('review_id') && old('topic') === $topic)>{{ $topic }}</option>
         @endforeach
       </select></label>
-    <label>Original publication date (required)<input type="date" name="published" max="{{ now('UTC')->toDateString() }}" required></label>
+    <label>Publication date<input type="date" name="published" max="{{ now('UTC')->toDateString() }}" value="{{ old('edit_id') || old('review_id') ? '' : old('published') }}" required></label>
     <label class="tn-dao-curated-manager__agreement">
-      <input type="checkbox" name="source_checked" value="1" required>
-      I checked the original publisher, article URL, accuracy, and that the site is still safe and publicly accessible. No article content is copied.
+      <input type="checkbox" name="news_verified" value="1" required>
+      Verified original source, accuracy, date, safety and relevance to Dao.
     </label>
-    <label class="tn-dao-curated-manager__agreement">
-      <input type="checkbox" name="dao_relevance_checked" value="1" required>
-      I confirmed this original article specifically concerns Dao, Capiz or a regional event directly affecting its residents; the date is correct.
-    </label>
-    <button type="submit">Add external link</button>
+    <button type="submit">Publish Link</button>
   </form>
   @endunless
   @if($daoNewsStoredLinks !== [])
@@ -277,10 +296,8 @@
               </select></label>
             <label>Publication date
               <input type="date" name="published" max="{{ now('UTC')->toDateString() }}" value="{{ $entry['published'] }}" required></label>
-            <label class="tn-dao-curated-manager__agreement"><input type="checkbox" name="source_checked" value="1" required>
-              I rechecked this exact publisher URL, the article's accuracy and public accessibility.</label>
-            <label class="tn-dao-curated-manager__agreement"><input type="checkbox" name="dao_relevance_checked" value="1" required>
-              I confirmed that the corrected article is relevant to Dao, Capiz.</label>
+            <label class="tn-dao-curated-manager__agreement"><input type="checkbox" name="news_verified" value="1" required>
+              Verified original source, accuracy, date, safety and relevance to Dao.</label>
             <button type="submit">Save edited link</button>
           </form>
           </div>
@@ -300,16 +317,13 @@
           <form method="POST" action="{{ route('admin.dao-news-links.store') }}">
             @csrf
             <input type="hidden" name="review_id" value="{{ $entry['id'] }}">
-            <label class="tn-dao-curated-manager__agreement">
-              <input type="checkbox" name="source_checked" value="1" required>
-              I reopened and verified this original article, publisher, accuracy and safety.
-            </label>
+
             <label>Verified article publication date
               <input type="date" name="published" max="{{ now('UTC')->toDateString() }}" value="{{ $entry['published'] }}" required>
             </label>
             <label class="tn-dao-curated-manager__agreement">
-              <input type="checkbox" name="dao_relevance_checked" value="1" required>
-              I confirmed this article directly concerns Dao, Capiz or a regional event affecting Dao residents.
+              <input type="checkbox" name="news_verified" value="1" required>
+              Verified original source, accuracy, date, safety and relevance to Dao.
             </label>
             <button type="submit">Review and approve</button>
           </form>
@@ -328,7 +342,6 @@
     <button type="button" class="tn-dao-curated-manager__toggle" data-tn-news-toggle
       aria-expanded="false" aria-controls="tn-dao-news-audit-panel">External news audit history (latest 40)</button>
     <div id="tn-dao-news-audit-panel" class="tn-dao-curated-manager__panel" data-tn-news-panel hidden>
-      <p>Private DERU-only history of additions, edits, reviews, link checks, unpublishing and removals. Signed audit records and recovery snapshots remain protected.</p>
       @if($daoNewsAudit === [])
         <p>No activity recorded yet; pre-upgrade edits were not historically logged.</p>
       @else

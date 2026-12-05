@@ -25,6 +25,18 @@ document.addEventListener('DOMContentLoaded', () => {
 // initializeImageUploadPreviews uses a per-input guard to prevent duplicate listeners.
 document.addEventListener('livewire:navigated', initializeImageUploadPreviews);
 
+const imagePreviewUrls = new Map();
+function releaseImagePreview(input) {
+    for (const url of imagePreviewUrls.get(input) || []) URL.revokeObjectURL(url);
+    imagePreviewUrls.delete(input);
+}
+function releaseDetachedImagePreviews() {
+    for (const input of imagePreviewUrls.keys()) if (!input.isConnected) releaseImagePreview(input);
+}
+document.addEventListener('livewire:navigated', releaseDetachedImagePreviews);
+window.addEventListener('pagehide', event => {
+    if (!event.persisted) for (const input of imagePreviewUrls.keys()) releaseImagePreview(input);
+});
 function initializeImageUploadPreviews() {
     const fileInputs = document.querySelectorAll('input[type="file"]');
 
@@ -47,6 +59,7 @@ function initializeImageUploadPreviews() {
         input.addEventListener('change', () => {
             activeObjectUrls.forEach((url) => URL.revokeObjectURL(url));
             activeObjectUrls = [];
+            imagePreviewUrls.set(input, activeObjectUrls);
 
             previewContainer.innerHTML = '';
 

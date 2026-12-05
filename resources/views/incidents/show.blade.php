@@ -443,7 +443,7 @@ $agencyOptions = $agencyOptions ?? [
                         </p>
 
                         <p class="mt-1 text-sm font-semibold text-slate-900">
-                            #{{ data_get($incident, 'id') }}
+                            INC-{{ data_get($incident, 'id') }}
                         </p>
                     </div>
 

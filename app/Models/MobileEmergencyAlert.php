@@ -40,6 +40,7 @@ class MobileEmergencyAlert extends Model
             'latitude' => 'float',
             'longitude' => 'float',
             'accuracy_meters' => 'float',
+            'location_captured_at' => 'datetime',
             'triggered_at' => 'datetime',
             'acknowledged_at' => 'datetime',
             'resolved_at' => 'datetime',
@@ -64,6 +65,19 @@ class MobileEmergencyAlert extends Model
     public function resolvedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'resolved_by');
+    }
+
+    /** Website presentation only: distinguish a reliable stored creation time from an inconsistent trigger time. */
+    public function getWebsiteReportedAtAttribute(): ?\Illuminate\Support\Carbon
+    {
+        $trigger = $this->triggered_at;
+        $ack = $this->acknowledged_at;
+        $resolved = $this->resolved_at;
+        $fits = static fn ($time) => $time !== null && (!$ack || $time->lte($ack)) && (!$resolved || $time->lte($resolved));
+        if ($fits($trigger)) return $trigger;
+        // Existing rows may have had triggered_at overwritten by a status update.
+        // Only use the independently stored creation time if consistent.
+        return $fits($this->created_at) ? $this->created_at : null;
     }
 
     public function getDisplayNameAttribute(): string

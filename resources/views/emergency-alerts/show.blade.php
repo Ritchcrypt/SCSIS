@@ -1,136 +1,93 @@
 @extends('layouts.admin')
 
-@section('title', 'Distress Signal Alert | TabangNow')
+@section('title', 'Distress Signal | TabangNow')
 
 @section('content')
+@include('components.incident-controls')
+@include('distress-signal.status-history-styles')
+<style>
+#adminMainContent .tn-sos-detail-grid {display:grid;grid-template-columns:minmax(0,1fr);align-items:stretch;}
+#adminMainContent .tn-sos-detail-grid > * {min-width:0;}
+#adminMainContent .tn-sos-detail-column > section + section {border-top:1px solid var(--tn-border-strong,#cbd5e1);}
+#adminMainContent .tn-sos-detail-section {padding:16px 20px;min-width:0;}
+#adminMainContent .tn-sos-detail-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 20px;}
+#adminMainContent .tn-sos-detail-fields > div {min-width:0;overflow-wrap:anywhere;}
+#adminMainContent .tn-sos-detail-fields > .tn-sos-wide {grid-column:1/-1;}
+#adminMainContent .tn-sos-detail .tn-history-list {max-height:300px;}
+#adminMainContent .tn-sos-detail [data-sos-frame] {height:clamp(280px,42vh,460px)!important;}
+@media(min-width:1100px){#adminMainContent .tn-sos-detail-grid {grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);}#adminMainContent .tn-sos-detail-column + .tn-sos-detail-column {border-left:1px solid var(--tn-border-strong,#cbd5e1);}}
+@media(max-width:1099px){#adminMainContent .tn-sos-detail-column + .tn-sos-detail-column {border-top:1px solid var(--tn-border-strong,#cbd5e1);}}
+@media(max-width:480px){#adminMainContent .tn-sos-detail-section {padding:14px;}#adminMainContent .tn-sos-detail-fields {grid-template-columns:minmax(0,1fr);}}
+</style>
 @php
-    $mobileSosIndexRoute = auth()->user()?->isAdmin()
-        ? 'admin.mobile-sos.index'
-        : 'official.mobile-sos.index';
+    $mobileSosIndexRoute = auth()->user()?->isAdmin() ? 'admin.mobile-sos.index' : 'official.mobile-sos.index';
+    $hasCoordinates = $alert->latitude !== null && $alert->longitude !== null
+        && is_finite((float) $alert->latitude) && is_finite((float) $alert->longitude)
+        && abs($alert->latitude) <= 90 && abs($alert->longitude) <= 180;
 @endphp
-
-<div class="space-y-6">
+<div class="space-y-4 tn-incident-compact tn-sos-detail">
     @if (session('success'))
-        <div class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800">
-            {{ session('success') }}
-        </div>
+        <div role="status" class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800">{{ session('success') }}</div>
     @endif
-
-
-
-    <div class="rounded-2xl border border-red-200 bg-red-50 p-6 shadow-sm">
-        <div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-            <div>
-                <p class="text-sm font-bold uppercase tracking-[0.18em] text-red-700">
-                    Distress Signal Alert
-                </p>
-                <div class="tn-module-title-row">
-    @include('components.module-back-button', ['href' => route($mobileSosIndexRoute), 'label' => 'Back to Distress Signal'])
-    <h1 class="mt-2 text-2xl font-black text-slate-950">
-                    {{ $alert->alert_code }}
-                </h1>
-</div>
-                <p class="mt-2 text-sm text-slate-700">
-                    Triggered {{ optional($alert->triggered_at)->format('M d, Y h:i:s A') ?? 'Unknown time' }}
-                </p>
-            </div>
-
-            <span class="inline-flex rounded-full px-3 py-1 text-xs font-black uppercase tracking-wide
-                {{ $alert->status === 'resolved' ? 'bg-emerald-100 text-emerald-800' : ($alert->status === 'acknowledged' ? 'bg-amber-100 text-amber-800' : 'bg-red-600 text-white') }}">
-                {{ $alert->status }}
-            </span>
-        </div>
+    <div class="tn-module-title-row">
+        @include('components.module-back-button', ['href' => route($mobileSosIndexRoute), 'label' => 'Back to Distress Signal'])
+        <h1 class="text-2xl font-black text-slate-900" title="{{ $alert->alert_code }}">SOS-{{ $alert->id }}</h1>
+        <span class="ml-auto rounded-full border border-slate-300 px-3 py-1 text-xs font-bold uppercase">{{ $alert->status }}</span>
     </div>
-
-    <section class="rounded-2xl border border-red-200 bg-white p-6 shadow-sm">
-        <h2 class="text-lg font-black text-slate-900">Emergency</h2>
-        <p class="mt-4 whitespace-pre-wrap text-base leading-7 text-slate-900">
-            {{ $alert->emergency_details ?: 'No emergency description was stored for this earlier alert.' }}
-        </p>
-    </section>
-
-    <div class="grid gap-6 lg:grid-cols-2">
-        <section class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-            <h2 class="text-lg font-black text-slate-900">Caller</h2>
-
-            <dl class="mt-5 space-y-4 text-sm">
-                <div>
-                    <dt class="font-semibold text-slate-500">Submitted mobile number</dt>
-                    <dd class="mt-1 text-lg font-black text-slate-900">
-                        {{ $alert->contact_number ?: 'Not provided for this earlier alert' }}
-                    </dd>
-                </div>
-
-                <div>
-                    <dt class="font-semibold text-slate-500">Reporter full name</dt>
-                    <dd class="mt-1 font-bold text-slate-900">{{ $alert->display_name }}</dd>
-                </div>
-
-                @if ($alert->user)
-                    <div>
-                        <dt class="font-semibold text-slate-500">Role</dt>
-                        <dd class="mt-1 capitalize text-slate-900">{{ \App\Support\WebsiteRoleLabel::format((string) $alert->user->role) }}</dd>
-                    </div>
-                    <div>
-                        <dt class="font-semibold text-slate-500">Registered address</dt>
-                        <dd class="mt-1 text-slate-900">{{ $alert->user->address ?: 'Not available' }}</dd>
-                    </div>
-                @else
-                    <div class="rounded-xl border border-slate-200 bg-slate-50 p-4 text-slate-700">
-                        No TabangNow account is linked to this distress signal. The submitted reporter name, mobile number, and location should be used when responding.
-                    </div>
-                @endif
-            </dl>
-        </section>
-
-        <section class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-            <h2 class="text-lg font-black text-slate-900">Location</h2>
-
-            @if ($alert->latitude !== null && $alert->longitude !== null)
-                <dl class="mt-5 space-y-4 text-sm">
-                    <div>
-                        <dt class="font-semibold text-slate-500">Location source</dt>
-                        <dd class="mt-1 font-bold text-slate-900">
-                            {{ $alert->location_source === 'last_known' ? 'Last known device location' : 'Current device GPS' }}
-                        </dd>
-                    </div>
-
-                    <div>
-                        <dt class="font-semibold text-slate-500">Accuracy</dt>
-                        <dd class="mt-1 text-slate-900">
-                            {{ $alert->accuracy_meters !== null ? number_format((float) $alert->accuracy_meters, 1).' meters' : 'Not reported' }}
-                        </dd>
-                    </div>
+    <article class="tn-incident-group tn-sos-detail-grid rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div class="tn-sos-detail-column">
+            <section class="tn-sos-detail-section" aria-label="Report summary">
+                <h2 class="text-base font-bold text-slate-900">Report Summary</h2>
+                <dl class="tn-sos-detail-fields mt-4 text-sm">
+                    <div><dt class="text-xs font-semibold text-slate-500">Reporter</dt><dd class="mt-1 flex items-center gap-2 font-bold">
+                        @if ($alert->user)
+                            <span class="relative inline-flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-slate-300 bg-slate-100" title="Registered account" aria-label="Registered account">
+                                <svg viewBox="0 0 24 24" class="h-6 w-6 text-slate-500" fill="currentColor" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2z"/></svg>
+                                @if (filled($alert->user->profile_photo_path))
+                                    <img src="{{ route('emergency-alerts.reporter-photo', $alert) }}" alt="" class="absolute inset-0 h-full w-full rounded-full object-cover" onerror="this.hidden=true">
+                                @endif
+                            </span>
+                        @endif
+                        <span>{{ $alert->display_name }}</span>
+                    </dd></div>
+                    <div><dt class="text-xs font-semibold text-slate-500">Mobile number</dt><dd class="mt-1 font-bold">{{ $alert->contact_number ?: 'Not provided' }}</dd></div>
+                    <div><dt class="text-xs font-semibold text-slate-500">Reported</dt><dd class="mt-1">{{ $alert->website_reported_at?->format('M d, Y h:i A') ?? 'Not recorded' }}</dd></div>
+                    @if ($alert->user)<div><dt class="text-xs font-semibold text-slate-500">Role</dt><dd class="mt-1">{{ \App\Support\WebsiteRoleLabel::format((string) $alert->user->role) }}</dd></div>@endif
+                    <div class="tn-sos-wide"><dt class="text-xs font-semibold text-slate-500">Emergency details / reported landmark</dt><dd class="mt-1 whitespace-pre-wrap break-words">{{ $alert->emergency_details ?: 'Not provided' }}</dd></div>
                 </dl>
-
-                <a href="https://www.google.com/maps/search/?api=1&query={{ urlencode($alert->latitude.','.$alert->longitude) }}"
-                   target="_blank"
-                   rel="noopener noreferrer"
-                   class="mt-5 inline-flex rounded-xl bg-blue-700 px-4 py-3 text-sm font-black text-white shadow-sm hover:bg-blue-800">
-                    Open Location in Maps
-                </a>
-            @else
-                <p class="mt-4 text-sm text-slate-600">
-                    Location was not stored for this earlier alert. New distress signal submissions require current GPS or a last-known device location.
-                </p>
-            @endif
-        </section>
-    </div>
-
-    <section class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-        <div class="flex flex-wrap items-start justify-between gap-3">
-            <div><h2 class="text-lg font-black text-slate-900">Response</h2>
-                <p class="mt-1 text-sm text-slate-600">{{ $rosterOnDuty ?? 0 }} official(s) on duty. @if(auth()->user()->isOfficial()) Your duty: {{ ($responderOnDuty ?? false) ? 'On duty' : 'Off duty' }}. @endif All authorized staff may respond to emergencies.</p></div>
-            @if(auth()->user()->isOfficial()) <a href="{{ route('official.roster.index') }}" class="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-blue-700">Official Roster</a> @endif
+            </section>
+            <section class="tn-sos-detail-section" aria-label="Location">
+                <h2 class="text-base font-bold text-slate-900">Location</h2>
+                @if ($hasCoordinates)
+                    <dl class="tn-sos-detail-fields mt-4 text-sm">
+                        <div class="tn-sos-wide"><p class="font-semibold">{{ $emergencyAddress && !str_starts_with($emergencyAddress, 'Reporter-provided: ') ? $emergencyAddress : 'Use the recorded pin.' }}</p>
+                            @if ($emergencyAddress && str_starts_with($emergencyAddress, 'Near '))<p class="mt-1 text-xs"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a></p>@endif
+                        </div>
+                        <div><dt class="text-xs font-semibold text-slate-500">Coordinates</dt><dd class="mt-1 font-semibold tabular-nums">{{ number_format($alert->latitude, 6, '.', '') }}, {{ number_format($alert->longitude, 6, '.', '') }}</dd></div>
+                    </dl>
+                    @include('distress-signal.location-viewer', ['viewerId' => 'responder-distress-location', 'viewerLatitude' => $alert->latitude, 'viewerLongitude' => $alert->longitude, 'viewerAccuracy' => $alert->accuracy_meters, 'viewerLabel' => '', 'viewerInline' => true, 'viewerAutoLoad' => true, 'viewerCompact' => true, 'viewerTrackResponder' => $alert->status !== 'resolved', 'viewerShareResponder' => in_array($alert->status, ['active', 'acknowledged'], true) && $alert->source === 'website' && $alert->user_id !== null && $alert->installation_id === 'website-user-'.(int) $alert->user_id && (auth()->user()?->isAdmin() || auth()->user()?->isOfficial()), 'viewerLiveAlertId' => $alert->id])
+                @else
+                    @if ($emergencyAddress)<p class="mt-3 font-semibold">{{ str_replace('Reporter-provided: ', '', $emergencyAddress) }}</p>@endif
+                    <p class="mt-3 text-sm text-slate-500">Device location unavailable. Use the reporter’s emergency details or contact number.</p>
+                @endif
+            </section>
         </div>
-
-        <div class="mt-5 flex flex-wrap gap-3">
+        <div class="tn-sos-detail-column">
+            <section class="tn-sos-detail-section" aria-label="Response">
+                <h2 class="text-base font-bold text-slate-900">Response</h2>
+                <dl class="tn-sos-detail-fields mt-3 text-sm">
+                    <div><dt class="text-xs font-semibold text-slate-500">Response official</dt><dd class="mt-1 font-semibold">{{ $alert->acknowledgedBy?->name ?? 'Unassigned' }}</dd></div>
+                    <div><dt class="text-xs font-semibold text-slate-500">Current status</dt><dd class="mt-1 font-semibold">{{ ucfirst($alert->status) }}</dd></div>
+                    @if ($alert->status === 'resolved' && $alert->resolvedBy)<div class="tn-sos-wide"><dt class="text-xs font-semibold text-slate-500">Resolved by</dt><dd class="mt-1">{{ $alert->resolvedBy->name }}</dd></div>@endif
+                </dl>
+                @if ($alert->status !== 'resolved')
+                <div class="mt-4 flex flex-wrap gap-2">
             @if ($alert->status !== 'resolved' && $alert->status !== 'acknowledged')
                 <form method="POST" action="{{ route('emergency-alerts.acknowledge', $alert) }}">
                     @csrf
                     @method('PATCH')
                     <button type="submit" class="rounded-xl bg-amber-500 px-5 py-3 text-sm font-black text-white shadow-sm hover:bg-amber-600">
-                        Acknowledge Distress Signal
+                        Acknowledge
                     </button>
                 </form>
             @endif
@@ -144,42 +101,14 @@
                     </button>
                 </form>
             @endif
-            <form method="POST"
-                  action="{{ route('emergency-alerts.destroy', $alert) }}">
-                @csrf
-                @method('DELETE')
-                <button type="submit"
-                        data-confirm="Delete {{ $alert->alert_code }}? This distress signal will be removed from the responder module."
-                        data-confirm-title="Delete distress signal"
-                        data-confirm-button="Delete Distress Signal"
-                        data-confirm-tone="danger"
-                        class="rounded-xl border border-red-300 bg-white px-5 py-3 text-sm font-black text-red-700 shadow-sm hover:bg-red-50">
-                    Delete Distress Signal
-                </button>
-            </form>
+                </div>
+                @endif
+            </section>
+            <section class="tn-sos-detail-section tn-incident-history" aria-label="Status history">
+                <h2 class="text-base font-bold text-slate-900">Status History</h2>
+                @include('distress-signal.status-history', ['alert' => $alert])
+            </section>
         </div>
-
-        <div class="mt-6 grid gap-4 text-sm sm:grid-cols-2">
-            <div>
-                <p class="font-semibold text-slate-500">Acknowledged</p>
-                <p class="mt-1 text-slate-900">
-                    {{ $alert->acknowledged_at ? $alert->acknowledged_at->format('M d, Y h:i:s A') : 'Not yet' }}
-                    @if ($alert->acknowledgedBy)
-                        by {{ $alert->acknowledgedBy->name }}
-                    @endif
-                </p>
-            </div>
-
-            <div>
-                <p class="font-semibold text-slate-500">Resolved</p>
-                <p class="mt-1 text-slate-900">
-                    {{ $alert->resolved_at ? $alert->resolved_at->format('M d, Y h:i:s A') : 'Not yet' }}
-                    @if ($alert->resolvedBy)
-                        by {{ $alert->resolvedBy->name }}
-                    @endif
-                </p>
-            </div>
-        </div>
-    </section>
+    </article>
 </div>
 @endsection

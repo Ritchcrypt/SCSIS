@@ -27,6 +27,14 @@ final class DashboardDaoNewsLinksController extends Controller
             return redirect()->route('admin.dashboard')
                 ->with('dao_news_status', 'Incorrect or changed article unpublished pending review.');
         }
+        // One combined web confirmation; older forms may still submit both original fields.
+        if ($request->exists('news_verified')) {
+            $request->validate(['news_verified' => ['accepted']]);
+            $request->merge(['source_checked' => true, 'dao_relevance_checked' => true]);
+        }
+        if ($request->filled('url') && is_string($request->input('url'))) {
+            $request->merge(['url' => $news->normalizeWebSubmissionUrl($request->input('url'))]);
+        }
         if ($request->filled('edit_id')) {
             $data = $request->validate([
                 'edit_id' => ['required', 'uuid'],

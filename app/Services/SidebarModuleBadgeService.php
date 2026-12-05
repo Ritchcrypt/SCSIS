@@ -66,7 +66,7 @@ class SidebarModuleBadgeService
                 'official.resident-complaints.index', 'official.map.index', 'official.reports.index',
             ],
             'resident' => [
-                'resident.dashboard', 'resident.incidents.index',
+                'resident.dashboard', 'resident.incidents.index', 'resident.mobile-sos.index',
                 'resident.resident-complaints.create',
                 'resident.announcements.index',
                 'resident.emergency-mode.index',

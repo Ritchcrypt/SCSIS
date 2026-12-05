@@ -1,4 +1,4 @@
-<x-layouts.auth>
+@include('distress-signal.status-history-styles')
     <div class="flex flex-col gap-6">
 
         <div>
@@ -7,15 +7,26 @@
             </p>
 
             <div class="tn-module-title-row">
-    @include('components.module-back-button', ['href' => route(auth()->check() ? 'dashboard' : 'login'), 'label' => auth()->check() ? 'Back to Dashboard' : 'Back to Login'])
+    @php
+        $returnRoute = match (true) {
+            $registeredUser?->isActive() && $registeredUser?->isAdmin() => 'admin.mobile-sos.index',
+            $registeredUser?->isActive() && $registeredUser?->isOfficial() => 'official.mobile-sos.index',
+            $registeredUser?->isActive() && $registeredUser?->isResident() => 'resident.mobile-sos.index',
+            auth()->check() => 'dashboard',
+            default => 'login',
+        };
+        $returnLabel = match ($returnRoute) {
+            'admin.mobile-sos.index', 'official.mobile-sos.index', 'resident.mobile-sos.index' => 'Back to Distress Signal',
+            'dashboard' => 'Back to Dashboard',
+            default => 'Back to Login',
+        };
+    @endphp
+    @include('components.module-back-button', ['href' => route($returnRoute), 'label' => $returnLabel])
     <h1 class="mt-2 text-2xl font-black text-slate-950">
-                Send a Distress Signal
+                {{ $receipt ? 'Distress Signal Details' : 'Send a Distress Signal' }}
             </h1>
 </div>
 
-            <p class="mt-2 text-sm leading-6 text-slate-600">
-                Send your identity, mobile number, emergency details, and current location to TabangNow responders.
-            </p>
         </div>
 
         @if (session('success'))
@@ -24,10 +35,43 @@
             </div>
         @endif
 
+        @if ($receipt)
+            <div class="rounded-xl border border-slate-300 p-4 text-sm" id="distressReceipt" data-url="{{ route('distress-signal.create', ['receipt_status' => 1, 'receipt_id' => $receipt->id]) }}">
+                <strong title="{{ $receipt->alert_code }}">SOS-{{ $receipt->id }}</strong> · <span id="distressReceiptStatus">{{ ucfirst($receipt->status) }}</span>
+                <p class="mt-1" id="distressReceiptHelp">{{ $receipt->status === 'active' ? 'Recorded — awaiting responder acknowledgment.' : ($receipt->status === 'acknowledged' ? 'Acknowledged by a responder.' : 'Marked resolved by a responder.') }}</p>
+                <a class="underline" href="{{ route('distress-signal.create', ['receipt'=>1, 'receipt_id'=>$receipt->id]) }}">Refresh status</a>
+                <div class="mt-4 grid gap-4 lg:grid-cols-2">
+                    <section class="min-w-0 border-t border-slate-200 pt-4" aria-label="Location">
+                        <h2 class="text-base font-bold text-slate-900">Location</h2>
+                @if ($emergencyAddress && ($receipt->latitude === null || $receipt->longitude === null || !str_starts_with($emergencyAddress, 'Reporter-provided: ')))
+                    <p class="mt-4 font-semibold">{{ str_replace('Reporter-provided: ', '', $emergencyAddress) }}</p>
+                    @if (str_starts_with($emergencyAddress, 'Near '))<p class="text-xs"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a></p>@endif
+                @elseif ($receipt->latitude !== null && $receipt->longitude !== null)
+                    <p class="mt-4 text-sm">Use the recorded pin.</p>
+                @endif
+                @if ($receipt->latitude !== null && $receipt->longitude !== null)
+                    @include('distress-signal.location-viewer', ['viewerId' => 'saved-distress-location', 'viewerLatitude' => $receipt->latitude, 'viewerLongitude' => $receipt->longitude, 'viewerAccuracy' => $receipt->accuracy_meters, 'viewerLabel' => '', 'viewerCompact' => true, 'viewerAutoLoad' => true, 'viewerWatchResponder' => $registeredUser && $registeredUser->isActive() && ($registeredUser->isResident() || $registeredUser->isAdmin() || $registeredUser->isOfficial()) && (int) $receipt->user_id === (int) $registeredUser->id && in_array($receipt->status, ['active', 'acknowledged'], true), 'viewerLiveAlertId' => $receipt->id])
+                @elseif ($registeredUser && $receipt->status !== 'resolved')
+                    <p class="mt-4 text-sm">No SOS pin was recorded. Live map navigation is unavailable for this report.</p>
+                @endif
+                    </section>
+                <section class="min-w-0 border-t border-slate-200 pt-4" aria-label="Status history">
+                    <h2 class="text-base font-bold text-slate-900">Status History</h2>
+                    <div id="distressReceiptHistory" aria-live="polite">
+                        @include('distress-signal.status-history', ['alert' => $receipt])
+                    </div>
+                </section>
+                </div>
+            </div>
+        @else
+            @if (!$registeredUser && $latestReceipt)
+                <a href="{{ route('distress-signal.create', ['receipt'=>1, 'receipt_id'=>$latestReceipt->id]) }}" class="self-start text-sm font-semibold text-blue-700 underline">View latest SOS status</a>
+            @endif
+
         @if ($errors->any())
             <div class="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
                 <p class="font-black">
-                    The distress signal was not sent.
+                    {{ $errors->has('type_label') || $errors->has('type_key') || $errors->has('type_action') ? 'Emergency type could not be updated.' : 'The distress signal was not sent.' }}
                 </p>
 
                 <ul class="mt-2 list-disc space-y-1 pl-5">
@@ -38,13 +82,19 @@
             </div>
         @endif
 
+        @if ($registeredUser?->isActive() && $registeredUser?->isAdmin() && $emergencyTypesReady)
+            <form id="sosTypeAddForm" data-tn-no-draft method="POST" action="{{ route('admin.mobile-sos.emergency-types') }}">@csrf</form>
+            <form id="sosTypeRemoveForm" data-tn-no-draft method="POST" action="{{ route('admin.mobile-sos.emergency-types') }}">@csrf</form>
+        @endif
         <form
             id="websiteDistressSignalForm"
+            data-tn-no-draft
             method="POST"
             action="{{ route('distress-signal.store') }}"
             class="grid gap-5"
         >
             @csrf
+            <input type="hidden" name="submission_token" value="{{ $submissionToken }}">
 
             @if ($registeredUser)
                 <div class="grid gap-2">
@@ -62,10 +112,6 @@
                         readonly
                         class="w-full rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-semibold text-slate-900 shadow-sm"
                     >
-
-                    <p class="text-xs leading-5 text-blue-800">
-                        Filled automatically from your TabangNow account. The server will use this registered name even if the page is modified.
-                    </p>
                 </div>
             @else
                 <div class="grid gap-2">
@@ -106,8 +152,10 @@
                     id="contact_number"
                     name="contact_number"
                     type="tel"
-                    value="{{ old('contact_number', $registeredUser?->contact_number) }}"
-                    required
+                    value="{{ $storedPhone ?? old('contact_number') }}"
+                    @if ($storedPhone) readonly @endif
+                    @if ($registeredUser && !$storedPhone) placeholder="Not available — optional" @endif
+                    @if (!$registeredUser) required @endif
                     inputmode="tel"
                     autocomplete="tel"
                     maxlength="13"
@@ -117,73 +165,96 @@
             </div>
 
             <div class="grid gap-2">
+                <label for="emergency_type" class="text-sm font-bold text-slate-800">Emergency type</label>
+                <select id="emergency_type" name="emergency_type" class="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900">
+                    <option value="">Select emergency</option>
+                    @foreach ($emergencyTypes as $key => $label)
+                        <option value="{{ $key }}" @selected(old('emergency_type') === $key)>{{ $label }}</option>
+                    @endforeach
+                </select>
+                @if ($registeredUser?->isActive() && $registeredUser?->isAdmin())
+                    <details class="rounded-xl border border-slate-300 p-3" @if($errors->has('type_label') || $errors->has('type_key')) open @endif>
+                        <summary class="cursor-pointer text-sm font-semibold">Manage emergency types</summary>
+                        @if ($emergencyTypesReady)
+                            <div class="mt-3 grid gap-3 md:grid-cols-2">
+                                <div class="flex items-end gap-2">
+                                    <label class="min-w-0 flex-1 text-sm font-semibold" for="sos_type_label">New emergency type
+                                        <input id="sos_type_label" form="sosTypeAddForm" name="type_label" value="{{ old('type_label') }}" maxlength="100" required class="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2">
+                                    </label>
+                                    <button form="sosTypeAddForm" name="type_action" value="add" type="submit" class="rounded-xl border border-slate-300 px-4 py-2 text-sm font-bold" title="Add emergency type">Add</button>
+                                </div>
+                                <div class="flex items-end gap-2">
+                                    <label class="min-w-0 flex-1 text-sm font-semibold" for="sos_type_key">Remove emergency type
+                                        <select id="sos_type_key" form="sosTypeRemoveForm" name="type_key" required class="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2">
+                                            <option value="">Select emergency</option>
+                                            @foreach ($emergencyTypes as $key => $label)
+                                                <option value="{{ $key }}">{{ $label }}</option>
+                                            @endforeach
+                                        </select>
+                                    </label>
+                                    <button form="sosTypeRemoveForm" name="type_action" value="remove" type="submit" aria-label="Remove emergency type" title="Remove emergency type" class="tn-action-icon tn-action-icon-delete inline-flex h-10 w-10 items-center justify-center rounded-xl border"><svg aria-hidden="true" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/></svg></button>
+                                </div>
+                            </div>
+                        @else
+                            <p class="mt-2 text-sm text-slate-600">Emergency type management requires the existing database upgrade.</p>
+                        @endif
+                    </details>
+                @endif
+            </div>
+            <div class="grid gap-2">
                 <label
                     for="emergency_details"
                     class="text-sm font-bold text-slate-800"
                 >
-                    Emergency details
+                    Additional details (optional)
                 </label>
 
                 <textarea
                     id="emergency_details"
                     name="emergency_details"
-                    rows="5"
-                    required
+                    rows="2"
+                    placeholder="Actual emergency address, nearby landmark or additional details"
                     maxlength="1000"
 
                     class="w-full resize-y rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 shadow-sm focus:border-red-500 focus:outline-none focus:ring-2 focus:ring-red-100"
                 >{{ old('emergency_details') }}</textarea>
             </div>
 
-            <div class="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div>
-                        <p class="text-sm font-black text-slate-900">
-                            Current location
-                        </p>
-
-                        <p
-                            id="distressLocationStatus"
-                            class="mt-1 text-xs leading-5 text-slate-600"
-                        >
-                            Your current location must be captured before sending.
-                        </p>
+            <div class="grid gap-2" data-sos-location-compact>
+                <p id="distressLocationStatus" role="status" aria-live="polite" class="text-xs text-slate-600">Finding device location…</p>
+                <details id="distressPinEditor" class="rounded-xl border border-slate-300 p-3">
+                    <summary class="cursor-pointer text-sm font-semibold">Confirm or correct emergency location</summary>
+                    <div class="mt-3 grid gap-2">
+                        <label for="reported_location_address" class="text-sm font-semibold">Actual emergency address or landmark (optional)</label>
+                        <input id="reported_location_address" name="reported_location_address" maxlength="300" value="{{ old('reported_location_address') }}" class="w-full rounded-xl border border-slate-300 px-3 py-2" placeholder="Road, barangay or nearby landmark">
+                        <p class="text-xs">Select Map or Satellite, then click the actual emergency location. Map providers receive map requests.</p>
+                        @include('distress-signal.location-viewer', ['viewerId'=>'correct-distress-location','viewerLatitude'=>11.4,'viewerLongitude'=>122.7,'viewerAccuracy'=>null,'viewerLabel'=>'','viewerCompact'=>true,'viewerEditable'=>true,'viewerPlaceholder'=>true])
+                        <button id="useDeviceSOSLocation" type="button" class="justify-self-start rounded-lg border border-slate-300 px-3 py-2 text-sm">Use device location</button>
                     </div>
-
-                    <button
-                        id="captureDistressLocation"
-                        type="button"
-                        class="inline-flex items-center justify-center rounded-xl border border-blue-300 bg-white px-4 py-2.5 text-sm font-bold text-blue-800 shadow-sm hover:bg-blue-50"
-                    >
-                        Get Current Location
-                    </button>
-                </div>
-
+                </details>
+            </div>
                 <input
                     id="distressLatitude"
                     name="latitude"
                     type="hidden"
-                    value="{{ old('latitude') }}"
+                    value=""
                 >
 
                 <input
                     id="distressLongitude"
                     name="longitude"
                     type="hidden"
-                    value="{{ old('longitude') }}"
+                    value=""
                 >
 
                 <input
                     id="distressAccuracy"
                     name="accuracy_meters"
                     type="hidden"
-                    value="{{ old('accuracy_meters') }}"
+                    value=""
                 >
-            </div>
-
-            <div class="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs leading-5 text-red-800">
-                Use this only for a real distress situation. If the website cannot send or capture your location, contact the appropriate emergency hotline directly.
-            </div>
+                <input id="distressLocationSource" name="location_source" type="hidden" value="">
+                <input id="distressLocationEpoch" name="location_captured_epoch" type="hidden" value="">
 
             <button
                 id="sendDistressSignalButton"
@@ -193,166 +264,139 @@
                 Send Distress Signal
             </button>
         </form>
+        @endif
 
 
     </div>
 
     <script>
-        (() => {
-            const form =
-                document.getElementById(
-                    'websiteDistressSignalForm'
-                );
-
-            const captureButton =
-                document.getElementById(
-                    'captureDistressLocation'
-                );
-
-            const status =
-                document.getElementById(
-                    'distressLocationStatus'
-                );
-
-            const latitude =
-                document.getElementById(
-                    'distressLatitude'
-                );
-
-            const longitude =
-                document.getElementById(
-                    'distressLongitude'
-                );
-
-            const accuracy =
-                document.getElementById(
-                    'distressAccuracy'
-                );
-
-            const sendButton =
-                document.getElementById(
-                    'sendDistressSignalButton'
-                );
-
-            function hasLocation() {
-                return latitude.value.trim() !== ''
-                    && longitude.value.trim() !== '';
+    (() => {
+        const form = document.getElementById('websiteDistressSignalForm');
+        if (form) {
+        const status = document.getElementById('distressLocationStatus');
+        const lat = document.getElementById('distressLatitude');
+        const lng = document.getElementById('distressLongitude');
+        const accuracy = document.getElementById('distressAccuracy');
+        const send = document.getElementById('sendDistressSignalButton');
+        const source = document.getElementById('distressLocationSource');
+        const epoch = document.getElementById('distressLocationEpoch');
+        const maxAge = 15 * 60 * 1000;
+        let sending = false, locating = false, lastFix = null, manual = false;
+        const editor = document.getElementById('correct-distress-location');
+        const panel = document.getElementById('distressPinEditor');
+        function updateEditor() {
+            if (!editor) return;
+            const hasFix = lat.value !== '' && lng.value !== '';
+            editor.dataset.latitude = hasFix ? lat.value : '11.4';
+            editor.dataset.longitude = hasFix ? lng.value : '122.7';
+            editor.dataset.accuracy = hasFix ? accuracy.value : '';
+            editor.dataset.placeholder = String(!hasFix);
+            if (panel.open) editor.dispatchEvent(new Event('tn:sos-location'));
+        }
+        panel.addEventListener('toggle', () => { if (panel.open) updateEditor(); });
+        editor.addEventListener('tn:sos-pin-selected', event => {
+            if (sending) return;
+            const point = event.detail;
+            if (!Number.isFinite(point.lat) || !Number.isFinite(point.lon) || Math.abs(point.lat)>90 || Math.abs(point.lon)>180) return;
+            manual = true;
+            lat.value = String(point.lat); lng.value = String(point.lon);
+            accuracy.value = epoch.value = ''; source.value = 'manual';
+            status.textContent = 'Emergency location selected on map.';
+            updateEditor();
+        });
+        document.getElementById('useDeviceSOSLocation').addEventListener('click', () => {
+            if (sending) return;
+            manual = false;
+            if (!lastFix || !displayFix(lastFix)) clearLocation('Finding device location…');
+            locate();
+        });
+        function clearLocation(message) {
+            if (manual) return;
+            lat.value = lng.value = accuracy.value = source.value = epoch.value = '';
+            status.textContent = message; updateEditor();
+        }
+        function displayFix(position) {
+            const age = Date.now() - position.timestamp;
+            const {latitude, longitude, accuracy: meters} = position.coords;
+            if (!Number.isFinite(age) || age > maxAge || age < -60000 ||
+                !Number.isFinite(latitude) || !Number.isFinite(longitude) ||
+                Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return false;
+            if (manual) return true;
+            if (lastFix && lastFix !== position && Date.now()-lastFix.timestamp <= 30000 && age <= 30000 && Number.isFinite(lastFix.coords.accuracy) && lastFix.coords.accuracy < meters) return displayFix(lastFix);
+            if (lastFix && lastFix.timestamp > position.timestamp && Date.now()-lastFix.timestamp <= maxAge) return displayFix(lastFix);
+            lastFix = position;
+            const cached = age > 30000;
+            lat.value = String(latitude); lng.value = String(longitude);
+            accuracy.value = Number.isFinite(meters) && meters >= 0 && meters <= 999999.99 ? String(meters) : '';
+            source.value = cached ? 'last_known' : 'current';
+            epoch.value = String(Math.floor(position.timestamp / 1000));
+            status.textContent = (cached ? 'Last known device location' : 'Current device location') +
+                (accuracy.value && meters <= 75 ? '' : ' · approximate — check the pin if possible');
+            updateEditor(); return true;
+        }
+        function locate() {
+            if (locating || sending || manual) return;
+            if (!navigator.geolocation || !window.isSecureContext) {
+                if (!lastFix || !displayFix(lastFix)) clearLocation('Device location unavailable.');
+                return;
             }
-
-            function refreshLocationState() {
-                if (!hasLocation()) {
-                    return;
-                }
-
-                status.textContent =
-                    'Location ready';
-
-                status.className =
-                    'mt-1 text-xs font-bold leading-5 text-emerald-700';
-            }
-
-            async function captureLocation() {
-                if (!navigator.geolocation) {
-                    status.textContent =
-                        'Location services are not supported by this browser.';
-
-                    status.className =
-                        'mt-1 text-xs font-bold leading-5 text-red-700';
-
-                    return;
-                }
-
-                captureButton.disabled =
-                    true;
-
-                captureButton.textContent =
-                    'Getting Location...';
-
-                status.textContent =
-                    'Requesting your current device location...';
-
-                status.className =
-                    'mt-1 text-xs leading-5 text-slate-600';
-
-                navigator.geolocation.getCurrentPosition(
-                    (position) => {
-                        latitude.value =
-                            String(
-                                position.coords.latitude
-                            );
-
-                        longitude.value =
-                            String(
-                                position.coords.longitude
-                            );
-
-                        accuracy.value =
-                            position.coords.accuracy == null
-                                ? ''
-                                : String(
-                                    position.coords.accuracy
-                                );
-
-                        refreshLocationState();
-
-                        captureButton.disabled =
-                            false;
-
-                        captureButton.textContent =
-                            'Refresh Current Location';
-                    },
-                    (error) => {
-                        status.textContent =
-                            error.code === 1
-                                ? 'Location permission was denied. Allow location access and try again.'
-                                : 'Unable to capture the current location. Try again or contact an emergency hotline directly.';
-
-                        status.className =
-                            'mt-1 text-xs font-bold leading-5 text-red-700';
-
-                        captureButton.disabled =
-                            false;
-
-                        captureButton.textContent =
-                            'Try Location Again';
-                    },
-                    {
-                        enableHighAccuracy: true,
-                        timeout: 12000,
-                        maximumAge: 15000,
+            locating = true;
+            if (!lastFix || !displayFix(lastFix)) clearLocation('Finding device location…');
+            const done = () => { locating = false; };
+            // Ask for a recent cached fix quickly, then request a fresh fix.
+            // Never persist location in shared browser storage or send it to a third party automatically.
+            navigator.geolocation.getCurrentPosition(position => {
+                if (!sending) displayFix(position);
+            }, () => {}, {enableHighAccuracy: false, timeout: 1500, maximumAge: maxAge});
+            navigator.geolocation.getCurrentPosition(position => {
+                done(); if (!sending && !displayFix(position) && (!lastFix || !displayFix(lastFix))) clearLocation('Device location unavailable.');
+            }, () => {
+                done(); if (!sending && (!lastFix || !displayFix(lastFix))) clearLocation('Device location unavailable.');
+            }, {enableHighAccuracy: true, timeout: 8000, maximumAge: 0});
+        }
+        locate();
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && form.isConnected) locate(); });
+        form.addEventListener('submit', event => {
+            if (sending) { event.preventDefault(); return; }
+            // Refresh age classification at the actual moment of sending.
+            if (!manual && (!lastFix || !displayFix(lastFix))) clearLocation('Device location unavailable.');
+            sending = true; send.disabled = true; send.textContent = 'Sending…';
+        });
+        window.addEventListener('pageshow', event => {
+            // A restored, previously submitted form must not resend an old token as a new SOS.
+            if (event.persisted && sending) { window.location.reload(); return; }
+            if (event.persisted) { send.disabled = false; send.textContent = 'Send Distress Signal'; }
+        });
+        }
+        const receipt = document.getElementById('distressReceipt');
+        if (!receipt) return;
+        const state = document.getElementById('distressReceiptStatus');
+        const help = document.getElementById('distressReceiptHelp');
+        const history = document.getElementById('distressReceiptHistory');
+        let lastHistory = null;
+        let stopped = false;
+        async function poll() {
+            if (stopped || !receipt.isConnected) return;
+            try {
+                if (document.visibilityState === 'visible') {
+                    const response = await fetch(receipt.dataset.url, {headers: {'Accept':'application/json'}, cache:'no-store', signal: AbortSignal.timeout(7000)});
+                    if (!response.ok) throw new Error('Status unavailable');
+                    const result = await response.json();
+                    if (!result.status) { help.textContent = 'Receipt unavailable.'; history.replaceChildren(); return; }
+                    if (typeof result.history_html === 'string' && result.history_html !== lastHistory) {
+                        // Same-origin Blade fragment; all recorded user values are escaped server-side.
+                        const previousScroll = history.querySelector('.tn-sos-history-list')?.scrollTop || 0;
+                        history.innerHTML = result.history_html; lastHistory = result.history_html;
+                        const updatedList = history.querySelector('.tn-sos-history-list');
+                        if (updatedList) updatedList.scrollTop = previousScroll;
                     }
-                );
-            }
-
-            captureButton?.addEventListener(
-                'click',
-                captureLocation
-            );
-
-            form?.addEventListener(
-                'submit',
-                (event) => {
-                    if (!hasLocation()) {
-                        event.preventDefault();
-
-                        status.textContent =
-                            'Capture your current location before sending the distress signal.';
-
-                        status.className =
-                            'mt-1 text-xs font-bold leading-5 text-red-700';
-
-                        return;
-                    }
-
-                    sendButton.disabled =
-                        true;
-
-                    sendButton.textContent =
-                        'Sending Distress Signal...';
+                    state.textContent = result.status.charAt(0).toUpperCase()+result.status.slice(1);
+                    help.textContent = {active:'Recorded — awaiting responder acknowledgment.', acknowledged:'Acknowledged by a responder.', resolved:'Marked resolved by a responder.'}[result.status] || 'Status updated.';
+                    if (result.status === 'resolved') return;
                 }
-            );
-
-            refreshLocationState();
-        })();
+            } catch (_) { help.textContent = 'Status connection interrupted. Refresh status.'; }
+            if (!stopped) setTimeout(poll, 5000);
+        }
+        poll(); window.addEventListener('pagehide', () => { stopped = true; }, {once:true});
+    })();
     </script>
-</x-layouts.auth>

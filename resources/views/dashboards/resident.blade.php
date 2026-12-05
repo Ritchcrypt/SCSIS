@@ -15,17 +15,11 @@
 <div class="space-y-6">
     <div class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
         <div>
-            <p class="text-sm font-medium uppercase tracking-wide text-blue-700">
-                Resident Dashboard
-            </p>
 
             <h1 class="mt-1 text-2xl font-bold text-slate-900">
                 My Incident Report Overview
             </h1>
 
-            <p class="mt-2 max-w-3xl text-sm leading-6 text-slate-600">
-                Track the status of your submitted incident reports and monitor local weather or disaster advisories.
-            </p>
         </div>
     </div>
 

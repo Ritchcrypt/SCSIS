@@ -180,7 +180,7 @@
                     <details open class="tn-weather-advisory rounded-2xl border p-4" data-risk="{{ match($advisory['severity'] ?? 'info') { 'danger'=>'warning', 'warning','watch'=>'watch', default=>'notice' } }}">
                         <summary class="tn-weather-advisory-summary text-sm font-bold">
                             <span class="min-w-0 break-words">{{ $advisory['title'] ?? 'Weather / Disaster Advisory' }} <small class="ml-2 font-normal text-slate-500">{{ ucfirst($advisory['severity'] ?? 'info') }}</small></span>
-                            <span class="tn-weather-advisory-chevron" aria-hidden="true">⌄</span>
+                            <span class="tn-weather-advisory-chevron tn-dropdown-triangle" aria-hidden="true">▾</span>
                         </summary>
                         <p class="mt-2 text-sm leading-6 whitespace-pre-line break-words">
                             {{ $advisory['message'] ?? 'Please check the Announcements module for details.' }}

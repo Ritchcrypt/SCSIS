@@ -121,6 +121,86 @@ class ActivityLogModuleTest extends TestCase
             );
     }
 
+    public function test_escalation_agency_audit_uses_readable_labels_without_rewriting_history(): void
+    {
+        $admin = $this->activeUser('admin');
+        $event = 'incident.agency_directory_updated';
+        $description = 'Website escalation agency directory updated.';
+        $log = $this->activityLog([
+            'event' => $event,
+            'category' => 'incident',
+            'description' => $description,
+            'metadata' => ['agency' => 'Example', 'action' => 'remove', 'password' => 'secret-audit-value'],
+        ]);
+
+        $this->actingAs($admin)
+            ->get(route('admin.activity-logs.index', ['event' => $event]))
+            ->assertOk()
+            ->assertSee('Escalation Agencies Updated')
+            ->assertSee('value="'.$event.'"', false)
+            ->assertDontSee($description)
+            ->assertDontSee('Review authentication, account-management');
+
+        $response = $this->get(route('admin.activity-logs.show', $log))
+            ->assertOk()
+            ->assertSee('Escalation Agencies Updated')
+            ->assertSee('data-tn-audit-detail', false)
+            ->assertSee('Performed by')
+            ->assertSee('Technical details')
+            ->assertSee('Agency')
+            ->assertSee('Action')
+            ->assertSee('Removed')
+            ->assertDontSee('Affected user')
+            ->assertDontSee('Metadata')
+            ->assertSee('Example')
+            ->assertSee('[REDACTED]')
+            ->assertDontSee('secret-audit-value')
+            ->assertDontSee($event)
+            ->assertDontSee($description);
+
+        $this->assertSame(1, substr_count($response->getContent(), 'data-tn-audit-detail'));
+        $this->assertDatabaseHas('activity_logs', [
+            'id' => $log->id,
+            'event' => $event,
+            'description' => $description,
+        ]);
+    }
+
+    public function test_audit_details_render_nested_values_and_hide_empty_fields(): void
+    {
+        $admin = $this->activeUser('admin');
+        $log = $this->activityLog([
+            'target_name' => 'Affected Example',
+            'target_role' => 'official',
+            'metadata' => [
+                'incident_id' => 42,
+                'reason_provided' => false,
+                'count' => 0,
+                'empty_example' => null,
+                'changes' => ['new_role' => 'admin', 'remarks' => '<script>audit-test</script>'],
+                'identifier_hash' => 'correlation-example',
+            ],
+        ]);
+
+        $response = $this->actingAs($admin)->get(route('admin.activity-logs.show', $log))
+            ->assertOk()
+            ->assertSee('Affected Example')
+            ->assertSee('Incident ID')
+            ->assertSee('Reason Provided')
+            ->assertSee('No')
+            ->assertSee('Changes / New Role')
+            ->assertSee('DERU')
+            ->assertSee('<script>audit-test</script>')
+            ->assertDontSee('<script>audit-test</script>', false)
+            ->assertDontSee('Empty Example')
+            ->assertSee('correlation-example');
+
+        $html = $response->getContent();
+        $this->assertMatchesRegularExpression('/<details[^>]*data-tn-audit-technical[^>]*>/', $html);
+        $this->assertDoesNotMatchRegularExpression('/<details[^>]*\bopen(?:[\s=>])[^>]*data-tn-audit-technical/', $html);
+        $this->assertSame(0, $log->fresh()->metadata['count']);
+    }
+
     public function test_search_and_filters_return_only_matching_logs(): void
     {
         $admin = $this->activeUser(
@@ -173,7 +253,28 @@ class ActivityLogModuleTest extends TestCase
             )
             ->assertDontSee(
                 $hidden->description
-            );
+            )
+            ->assertSee('data-tn-activity-log-count', false)
+            ->assertSee('Showing')
+            ->assertSee('1–1')
+            ->assertSee('Filters applied')
+            ->assertSee('aria-label="Deleted Data Recovery"', false)
+            ->assertSee('aria-label="Delete All Activity Logs Permanently"', false)
+            ->assertSee('This removes the complete audit trail, not only the currently filtered records.')
+            ->assertViewHas('activityLogs', fn ($logs) => $logs->total() === 1);
+    }
+
+    public function test_activity_log_result_count_handles_empty_filters(): void
+    {
+        $admin = $this->activeUser('admin');
+        $this->activityLog(['description' => 'Existing audit record.']);
+
+        $this->actingAs($admin)->get(route('admin.activity-logs.index', [
+            'search' => 'no-match-activity-log-count-08',
+        ]))->assertOk()
+            ->assertSee('No activity logs found')
+            ->assertSee('Filters applied')
+            ->assertViewHas('activityLogs', fn ($logs) => $logs->total() === 0);
     }
 
     public function test_search_payload_is_bound_instead_of_interpolated(): void

@@ -7,23 +7,19 @@
 
     <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
-            <p class="text-sm font-semibold uppercase tracking-[0.18em] text-blue-600">
-                Activity Logs · Recovery
-            </p>
             <div class="tn-module-title-row">
     @include('components.module-back-button', ['href' => route('admin.activity-logs.index'), 'label' => 'Back to Activity Logs'])
     <h2 class="mt-1 text-2xl font-bold text-slate-900">
                 Deleted Data Recovery
             </h2>
 </div>
-            <p class="mt-2 max-w-3xl text-sm text-slate-600">
-                Restore supported application records deleted through TabangNow. Recovery snapshots are private and available only to active DERU accounts.
-            </p>
         </div>
 
         <div class="flex flex-wrap items-center gap-3">
             <form method="POST"
-                  action="{{ route('admin.activity-logs.deleted-data.destroy-all') }}"
+                  action="{{ route('admin.activity-logs.deleted-data.destroy-all', absolute: false) }}"
+                  data-tn-no-draft
+                  data-tn-once
                   data-confirm="Permanently delete ALL recovery records, including both recoverable and restored snapshots? This affects every page and filter. You will no longer be able to restore these deleted records. Live application data and Activity Logs will not be deleted. This cannot be undone."
                   data-confirm-title="Delete all recovery records?"
                   data-confirm-button="Delete All Records"
@@ -32,8 +28,12 @@
                 @csrf
                 <button type="submit"
                         @disabled(($summary['recoverable'] + $summary['restored']) === 0)
-                        class="inline-flex min-h-11 items-center justify-center rounded-xl border border-red-300 bg-red-50 px-4 py-2.5 text-sm font-bold text-red-700 shadow-sm transition hover:border-red-400 hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50">
-                    Delete Records
+                        title="Delete all recovery records permanently"
+                        aria-label="Delete all recovery records permanently"
+                        class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-red-300 bg-red-50 text-red-700 shadow-sm transition hover:border-red-400 hover:bg-red-100 focus-visible:ring-2 focus-visible:ring-red-500 disabled:cursor-not-allowed disabled:opacity-50">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-5 w-5" aria-hidden="true">
+                        <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6" />
+                    </svg>
                 </button>
             </form>
 

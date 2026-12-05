@@ -129,7 +129,9 @@ class SystemNotificationService
         };
 
         $message = match ($event) {
-            'received' => 'Your distress signal was received successfully. TabangNow administrators and officials have been notified.',
+            'received' => $alert->source === 'website'
+                ? 'Your distress signal has been recorded. Awaiting responder acknowledgment.'
+                : 'Your distress signal was received successfully. TabangNow administrators and officials have been notified.',
             'acknowledged' => $safeCode
                 . ' has been acknowledged'
                 . ($responderName ? ' by ' . $responderName : ' by a TabangNow responder')

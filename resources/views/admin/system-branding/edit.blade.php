@@ -8,9 +8,6 @@
     @include('components.module-back-button', ['href' => route('admin.dashboard'), 'label' => 'Back to Dashboard'])
     <h1 class="text-2xl font-bold text-slate-900">System Branding</h1>
 </div>
-        <p class="mt-1 text-sm text-slate-500">
-            Update the logo, system name, and subtitle shown in the upper-left sidebar brand area.
-        </p>
     </div>
 
     @if (session('success'))
@@ -168,8 +165,8 @@
                 @enderror
 
                 <p class="mt-3 text-xs text-slate-500">
-                    Recommended: use a wide landscape image such as 1920 x 1080.
-                    The system accepts JPG, PNG, or WebP files up to 20 MB.
+                    JPG, PNG or WebP · Up to 20 MB · Maximum 8,000 pixels per side and 40 megapixels.
+                    A 1920 x 1080 image is recommended for faster loading.
                 </p>
             </div>
             <button type="submit"

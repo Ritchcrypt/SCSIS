@@ -38,11 +38,7 @@
                 <h1 class="text-2xl font-black text-slate-900">
                     {{ $role === 'resident' ? 'My Feedback' : 'Resident Feedback' }}
                 </h1>
-                <p class="mt-1 text-sm text-slate-600">
-                    {{ $role === 'resident'
-                        ? 'Share feedback and track how the barangay responds and takes action.'
-                        : 'Review resident feedback about the system, staff response, barangay services, community concerns, and suggestions.' }}
-                </p>
+
             </div>
 
             @if ($canCreateComplaint && $createRoute)

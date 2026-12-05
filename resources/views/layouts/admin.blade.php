@@ -1068,7 +1068,7 @@
                             'label' => 'Distress Signal',
                             'icon' => '🆘',
                             'route' => 'admin.mobile-sos.index',
-                            'active' => ['admin.mobile-sos.*', 'emergency-alerts.show'],
+                            'active' => ['admin.mobile-sos.*', 'emergency-alerts.show', 'distress-signal.create'],
                         ],
 
                         [
@@ -1133,7 +1133,7 @@
         'label' => 'Distress Signal',
         'icon' => '🆘',
         'route' => 'official.mobile-sos.index',
-        'active' => ['official.mobile-sos.*', 'emergency-alerts.show'],
+        'active' => ['official.mobile-sos.*', 'emergency-alerts.show', 'distress-signal.create'],
     ],
     [
         'label' => 'Official Roster',
@@ -1189,6 +1189,12 @@
             'resident.incidents.show',
             'resident.incidents.create',
         ],
+    ],
+    [
+        'label' => 'Distress Signal',
+        'icon' => '🆘',
+        'route' => 'resident.mobile-sos.index',
+        'active' => ['resident.mobile-sos.index', 'distress-signal.create'],
     ],
     [
         'label' => 'Feedback Form',
@@ -1262,7 +1268,7 @@
     $badgeCount = $badgeModule ? (int) ($sidebarBadgeCounts[$badgeModule] ?? 0) : 0;
 @endphp
 
-                    <a data-tn-module-order="{{ $item['route'] }}" data-tn-module-label="{{ $item['label'] }}" @if(in_array($item['route'], ['admin.mobile-sos.index', 'official.mobile-sos.index'], true)) data-distress-signal-nav @endif href="{{ route($item['route']) }}"
+                    <a data-tn-module-order="{{ $item['route'] === 'resident.mobile-sos.index' ? 'distress-signal.create' : $item['route'] }}" data-tn-module-label="{{ $item['label'] }}" @if(in_array($item['route'], ['admin.mobile-sos.index', 'official.mobile-sos.index'], true)) data-distress-signal-nav @endif href="{{ route($item['route']) }}"
                        @if ($isSpaPilotLink) wire:navigate.hover @endif
                        class="flex items-center gap-3 rounded-xl px-4 py-3 text-sm
                        {{ $isActive
@@ -1575,10 +1581,12 @@
                     badges.forEach((badge) => {
                         const key = badge.getAttribute('data-tn-sidebar-badge');
                         const value = Math.max(0, Math.min(99, Number(counts[key] ?? 0) || 0));
-                        badge.textContent = value >= 99 ? '99+' : String(value);
+                        const label = value >= 99 ? '99+' : String(value);
+                        if (badge.textContent !== label) badge.textContent = label;
                         badge.classList.toggle('hidden', value === 0);
                         badge.classList.toggle('inline-flex', value > 0);
-                        badge.setAttribute('aria-label', `${value} unseen module updates`);
+                        const accessible = `${value} unseen module updates`;
+                        if (badge.getAttribute('aria-label') !== accessible) badge.setAttribute('aria-label', accessible);
                     });
                 } catch (_) {
                     // A badge refresh must never interrupt any app interaction.

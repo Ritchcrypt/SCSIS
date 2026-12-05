@@ -1,6 +1,18 @@
 <style>
 /* Shared website single-choice controls; native semantics and validation retained. */
 html :is(body,#adminMainContent) select:not([multiple]):is(:not([size]),[size="1"]) {border-radius:14px!important;min-width:0;}
+/* Shared triangle for browsers without customizable selects. Native input behavior remains intact. */
+@supports not ((appearance:base-select) and selector(::picker(select))) {
+ html :is(body,#adminMainContent) select:not([multiple]):is(:not([size]),[size="1"]) {
+   appearance:none!important; -webkit-appearance:none!important;
+   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%2364748b' d='M3 6h10L8 11z'/%3E%3C/svg%3E")!important;
+   background-repeat:no-repeat!important; background-position:right 12px center!important;
+   background-size:16px 16px!important; padding-inline-end:36px!important; min-height:42px;
+ }
+ @supports selector(select:open) {
+  html :is(body,#adminMainContent) select:not([multiple]):is(:not([size]),[size="1"]):open {background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%2364748b' d='M3 10h10L8 5z'/%3E%3C/svg%3E")!important;}
+ }
+}
 @supports (appearance:base-select) and selector(::picker(select)) {
  html :is(body,#adminMainContent) select:not([multiple]):is(:not([size]),[size="1"]) {
    appearance:base-select!important; background-image:none!important;
@@ -21,7 +33,7 @@ html :is(body,#adminMainContent) select:not([multiple]):is(:not([size]),[size="1
  html :is(body,#adminMainContent) select:not([multiple]):is(:not([size]),[size="1"]) option:focus-visible {background:var(--tn-accent-soft,#dbeafe);color:var(--tn-accent-text,#1e40af);}
  html :is(body,#adminMainContent) select:not([multiple]):is(:not([size]),[size="1"])::picker-icon {
    content:"▾"; display:block; flex:0 0 1em; inline-size:1em; block-size:1em; line-height:1;
-   margin-inline-start:auto; text-align:center; color:currentColor; transform-origin:center; transition:none;
+   margin-inline-start:auto; text-align:center; color:currentColor; transform-origin:center; transition:transform .18s ease;
  }
  html :is(body,#adminMainContent) select:not([multiple]):is(:not([size]),[size="1"]):open::picker-icon {transform:rotate(180deg);}
  html :is(body,#adminMainContent) select:not([multiple]):is(:not([size]),[size="1"]):disabled {cursor:not-allowed;opacity:.65;}
@@ -67,6 +79,15 @@ html :is(body,#adminMainContent) select:not([multiple]):is(:not([size]),[size="1
     .tn-roster-avatar [hidden] {display:none!important;}
 }
 form[data-tn-once][aria-busy="true"] button[type="submit"] {opacity:.65;cursor:progress;}
+/* Shared disclosure triangle: no movement of label or dropdown dimensions. */
+.tn-dropdown-triangle { display:inline-block; flex:0 0 1em; inline-size:1em; block-size:1em; line-height:1; text-align:center; transform-origin:center; transition:transform .18s ease; }
+details[open] > summary .tn-dropdown-triangle { transform:rotate(180deg); }
+@media (prefers-reduced-motion:reduce) { .tn-dropdown-triangle { transition:none!important; } }
+@media (prefers-reduced-motion:reduce) {
+ @supports (appearance:base-select) and selector(::picker(select)) {
+  html :is(body,#adminMainContent) select:not([multiple]):is(:not([size]),[size="1"])::picker-icon {transition:none;}
+ }
+}
 /* TN_PICKER_SCROLL_INSET_V24: reserve physical space for native scrollbar ends. */
 @media screen {
     @supports (appearance:base-select) and selector(::picker(select)) {

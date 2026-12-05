@@ -62,11 +62,11 @@ class DistressSignalWebDeleteTest extends TestCase
             $index
         );
         $this->assertStringContainsString(
-            'data-confirm="Delete {{ $alert->alert_code }}?',
+            'data-confirm="Delete SOS-{{ $alert->id }}?',
             $index
         );
-        $this->assertStringContainsString(
-            'data-confirm="Delete {{ $alert->alert_code }}?',
+        $this->assertStringNotContainsString(
+            'data-confirm="Delete SOS-{{ $alert->id }}?',
             $show
         );
     }

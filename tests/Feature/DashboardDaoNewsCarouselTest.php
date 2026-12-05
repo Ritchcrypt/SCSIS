@@ -121,9 +121,10 @@ final class DashboardDaoNewsCarouselTest extends TestCase
         $view = file_get_contents(resource_path('views/components/dashboard/dao-news-carousel.blade.php'));
         $php = file_get_contents(app_path('Services/DashboardDaoNewsService.php'));
         $this->assertStringNotContainsString('window.confirm(warning)', $view);
-        $this->assertStringContainsString("window.open(link.href, '_blank', 'noopener,noreferrer')", $view);
+        $this->assertStringContainsString("reader.href = link.href", $view);
+        $this->assertStringContainsString("reader.target = '_blank'; reader.rel = 'noopener noreferrer'", $view);
         $this->assertStringContainsString("link.protocol !== 'https:'", $view);
-        $this->assertStringContainsString('if (active === 0) return;', $view);
+        $this->assertStringContainsString("reader.removeAttribute('href'); reader.hidden = true;", $view);
         $this->assertStringNotContainsString('tn-dao-ext-heading__label', $view);
         $this->assertStringContainsString('heading.append(title,source); banner.append(heading);', $view);
         $this->assertStringContainsString('Tap edges to browse · Tap center to open', $view);
@@ -198,11 +199,24 @@ final class DashboardDaoNewsCarouselTest extends TestCase
     {
         $form = file_get_contents(resource_path('views/components/dashboard/dao-news-carousel.blade.php'));
         $controller = file_get_contents(app_path('Http/Controllers/DashboardDaoNewsLinksController.php'));
-        $this->assertStringContainsString('name="dao_relevance_checked"', $form);
+        $this->assertSame(3, substr_count($form, 'name="news_verified"'));
+        $this->assertStringNotContainsString('name="dao_relevance_checked"', $form);
+        $this->assertStringContainsString("'news_verified' => ['accepted']", $controller);
         $this->assertStringContainsString("'dao_relevance_checked' => ['accepted']", $controller);
         $this->assertStringContainsString("'published' => ['required'", $controller);
         $this->assertStringContainsString('Reviewer user #', $form);
     }
+    public function test_web_paste_removes_only_known_tracking_queries(): void
+    {
+        $news = new DashboardDaoNewsService();
+        $base = 'https://pia.gov.ph/dao-story';
+        $this->assertSame($base, $news->normalizeWebSubmissionUrl($base.'?utm_source=facebook&fbclid=abc123'));
+        foreach ([$base.'?redirect=https://evil.example', $base.'?utm_source=x&next=evil', $base.'?id=123', 'https://evil.example/story?utm_source=x', $base.'?utm_source=x#fragment'] as $unsafe) {
+            $this->assertSame($unsafe, $news->normalizeWebSubmissionUrl($unsafe));
+            $this->assertFalse($news->isTrustedUrl($unsafe));
+        }
+    }
+
     public function test_edit_remove_and_audit_keep_old_and_new_details(): void
     {
         $news = new DashboardDaoNewsService();

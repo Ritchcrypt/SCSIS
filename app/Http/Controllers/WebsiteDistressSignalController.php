@@ -5,55 +5,131 @@ namespace App\Http\Controllers;
 use App\Models\MobileEmergencyAlert;
 use App\Models\User;
 use App\Models\UserNotification;
+use App\Support\WebsiteEmergencyTypes;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
-use Illuminate\View\View;
+use Illuminate\Http\Response;
 
 class WebsiteDistressSignalController extends Controller
 {
-    public function create(Request $request): View
+
+    private function mobileNumber(mixed $value): ?string
+    {
+        if (! is_scalar($value)) return null;
+        $number = preg_replace('/[\s\-\(\)]+/', '', trim((string) $value));
+        if (preg_match('/^\+?63(9\d{9})$/', $number, $match)) $number = '0'.$match[1];
+        elseif (preg_match('/^9\d{9}$/', $number)) $number = '0'.$number;
+        return preg_match('/^09\d{9}$/', $number) ? $number : null;
+    }
+
+    private function installationId(Request $request): string
     {
         $user = $request->user();
+        return $user instanceof User
+            ? 'website-user-'.(int) $user->id
+            : 'website-session-'.hash('sha256', $request->session()->getId());
+    }
 
-        return view('distress-signal.create', [
-            'registeredUser' =>
-                $user instanceof User
-                    ? $user
-                    : null,
-        ]);
+    private function receipt(Request $request): ?MobileEmergencyAlert
+    {
+        $user = $request->user();
+        $query = MobileEmergencyAlert::query()->where('source', 'website')
+            ->where('installation_id', $this->installationId($request));
+        if ($user instanceof User) {
+            $query->where('user_id', $user->id);
+        } else {
+            $id = $request->session()->get('website_sos_receipt');
+            if (! $id) return null;
+            $query->whereKey($id)->whereNull('user_id');
+        }
+        if ($request->filled('receipt_id')) {
+            $id = $request->input('receipt_id');
+            if (!is_scalar($id) || !ctype_digit((string) $id)) return null;
+            $query->whereKey($id);
+        }
+        return $query->with(['user:id,name', 'acknowledgedBy:id,name', 'resolvedBy:id,name'])->latest('id')->first();
+    }
+
+    public function residentIndex(Request $request): Response
+    {
+        $user = $request->user();
+        abort_unless($user instanceof User && $user->isActive() && $user->isResident(), 403);
+        // Use exactly the same ownership scope as receipt access. Never include another user's alerts.
+        $alerts = MobileEmergencyAlert::query()->where('source', 'website')
+            ->where('user_id', $user->id)->where('installation_id', $this->installationId($request))
+            ->with('user:id,name,role')->latest('id')->paginate(20);
+
+        return response()->view('emergency-alerts.index', [
+            'alerts' => $alerts, 'residentView' => true,
+        ])->header('Cache-Control', 'private, no-store');
+    }
+
+    public function create(Request $request): Response|JsonResponse
+    {
+        $user = $request->user();
+        $wantsReceipt = $request->boolean('receipt') || $request->boolean('receipt_status');
+        $receipt = ($wantsReceipt || !($user instanceof User)) ? $this->receipt($request) : null;
+        if ($request->boolean('receipt_status')) {
+            if ($request->has('receipt_id') && (string) $receipt?->id !== (string) $request->input('receipt_id')) {
+                $receipt = null;
+            }
+            return response()->json([
+                'status' => $receipt?->status,
+                'code' => $receipt?->alert_code,
+                'history_html' => $receipt ? view('distress-signal.status-history', ['alert' => $receipt])->render() : null,
+            ])
+                ->header('Cache-Control', 'private, no-store');
+        }
+        // All active website roles use the same reporting form inside their module.
+        $useModule = $user instanceof User && $user->isActive()
+            && ($user->isAdmin() || $user->isOfficial() || $user->isResident());
+
+        // An explicitly requested receipt must never silently fall through to a new report.
+        if ($request->boolean('receipt') && !$receipt) abort(404);
+
+        return response()->view($useModule ? 'distress-signal.module' : 'distress-signal.public', [
+            'registeredUser' => $user instanceof User ? $user : null,
+            'receipt' => $request->boolean('receipt') ? $receipt : null,
+            'latestReceipt' => $user instanceof User ? null : $receipt,
+            'storedPhone' => $this->mobileNumber($user?->contact_number),
+            'emergencyTypes' => WebsiteEmergencyTypes::options(),
+            'emergencyTypesReady' => $useModule && $user->isAdmin() && WebsiteEmergencyTypes::available(),
+            'emergencyAddress' => $request->boolean('receipt') && $receipt
+                ? \App\Support\DistressAddressLookup::find($receipt) : null,
+            'submissionToken' => (string) Str::uuid(),
+        ])->header('Cache-Control', 'private, no-store');
+    }
+
+    private function accepted(Request $request, MobileEmergencyAlert $alert): RedirectResponse
+    {
+        $request->session()->put('website_sos_receipt', $alert->id);
+        $hasRecipients = UserNotification::query()->where('type', 'mobile_emergency')
+            ->where('source_id', $alert->id)->exists();
+        return redirect()->route('distress-signal.create', ['receipt'=>1, 'receipt_id'=>$alert->id])->with('success',
+            'Distress signal SOS-'.$alert->id.' recorded. '.($hasRecipients
+                ? 'Responder notifications recorded; awaiting acknowledgment.'
+                : 'No responder notification is available. Contact an emergency hotline directly.'));
     }
 
     public function store(Request $request): RedirectResponse
     {
         $user = $request->user();
 
-        $contactNumber = (string) preg_replace(
-            '/[\s\-\(\)]+/',
-            '',
-            trim(
-                (string) $request->input(
-                    'contact_number'
-                )
-            )
-        );
-
-        if (
-            Str::startsWith(
-                $contactNumber,
-                '+63'
-            )
-        ) {
-            $contactNumber =
-                '0'
-                . substr(
-                    $contactNumber,
-                    3
-                );
+        // Use the current account profile, not stale client-supplied account data.
+        $profilePhone = $user instanceof User ? $this->mobileNumber($user->contact_number) : null;
+        $rawPhone = $request->input('contact_number');
+        $contactNumber = $profilePhone ?? $this->mobileNumber($rawPhone);
+        // A missing profile phone never prevents a signed-in user from sending.
+        // An explicitly entered invalid number still receives a validation error.
+        if ($contactNumber === null && $request->filled('contact_number')) {
+            $contactNumber = is_scalar($rawPhone) ? (string) $rawPhone : 'invalid';
         }
 
         $submittedName = (string) preg_replace(
@@ -73,6 +149,8 @@ class WebsiteDistressSignalController extends Controller
                 )
                 : $submittedName;
 
+        $emergencyTypes = WebsiteEmergencyTypes::options();
+        $extraDetails = trim((string) $request->input('emergency_details'));
         $request->merge([
             'reporter_name' =>
                 $reporterName,
@@ -81,11 +159,7 @@ class WebsiteDistressSignalController extends Controller
                 $contactNumber,
 
             'emergency_details' =>
-                trim(
-                    (string) $request->input(
-                        'emergency_details'
-                    )
-                ),
+                trim((string) $request->input('emergency_details')) ?: 'Immediate assistance requested. Emergency type not specified.',
         ]);
 
         $reporterRules =
@@ -159,7 +233,7 @@ class WebsiteDistressSignalController extends Controller
                         $reporterRules,
 
                     'contact_number' => [
-                        'required',
+                        $user instanceof User ? 'nullable' : 'required',
                         'string',
                         'regex:/^09\d{9}$/',
                     ],
@@ -167,18 +241,25 @@ class WebsiteDistressSignalController extends Controller
                     'emergency_details' => [
                         'required',
                         'string',
-                        'min:3',
                         'max:1000',
                     ],
 
+                    'emergency_type' => ['nullable', 'string', \Illuminate\Validation\Rule::in(array_keys($emergencyTypes))],
+                    'submission_token' => ['nullable', 'uuid'],
+                    'location_source' => ['nullable', 'in:current,last_known,manual'],
+                    'reported_location_address' => ['nullable', 'string', 'max:300'],
+                    'location_captured_epoch' => ['nullable', 'integer', 'min:1', 'max:4102444800'],
+
                     'latitude' => [
-                        'required',
+                        'nullable',
+                        'required_with:longitude',
                         'numeric',
                         'between:-90,90',
                     ],
 
                     'longitude' => [
-                        'required',
+                        'nullable',
+                        'required_with:latitude',
                         'numeric',
                         'between:-180,180',
                     ],
@@ -201,86 +282,77 @@ class WebsiteDistressSignalController extends Controller
                         'Enter a valid Philippine mobile number, such as 09123456789.',
 
                     'emergency_details.required' =>
-                        'Describe the emergency before sending the distress signal.',
+                        'Emergency details are unavailable.',
 
                     'emergency_details.min' =>
                         'Emergency details must contain at least 3 characters.',
 
-                    'latitude.required' =>
-                        'Capture your current location before sending the distress signal.',
+                    'latitude.required_with' =>
+                        'Both coordinates must be present, or both omitted.',
 
-                    'longitude.required' =>
-                        'Capture your current location before sending the distress signal.',
+                    'longitude.required_with' =>
+                        'Both coordinates must be present, or both omitted.',
                 ]
             );
 
-        $identityKey =
-            $user instanceof User
-                ? 'user:'
-                    . (int) $user->id
-                : 'guest:'
-                    . hash(
-                        'sha256',
-                        (string) (
-                            $request->ip()
-                            ?? 'unknown'
-                        )
-                    );
-
-        $rateKey =
-            'website-sos|'
-            . $identityKey;
-
-        if (
-            RateLimiter::tooManyAttempts(
-                $rateKey,
-                6
-            )
-        ) {
-            $seconds =
-                RateLimiter::availableIn(
-                    $rateKey
-                );
-
-            return back()
-                ->withInput()
-                ->withErrors([
-                    'emergency_details' =>
-                        "Too many distress signals were submitted recently. Try again in {$seconds} seconds or contact an emergency hotline directly.",
-                ]);
+        if (isset($validated['emergency_type'])) {
+            $type = $emergencyTypes[$validated['emergency_type']];
+            $extra = $extraDetails;
+            $validated['emergency_details'] = Str::limit($type.($extra !== '' ? "\n".$extra : ''), 1000, '');
         }
 
-        $installationId =
-            $user instanceof User
-                ? 'website-user-'
-                    . (int) $user->id
-                : 'website-session-'
-                    . substr(
-                        hash(
-                            'sha256',
-                            session()->getId()
-                            . '|'
-                            . (
-                                $request->ip()
-                                ?? 'unknown'
-                            )
-                        ),
-                        0,
-                        64
-                    );
+        // Capture time is device-reported, not a server-verified GPS measurement.
+        $capturedAt = null;
+        $locationSource = null;
+        if (isset($validated['latitude'], $validated['longitude'])) {
+            $locationSource = $validated['location_source'] ?? 'current';
+            $epoch = $validated['location_captured_epoch'] ?? null;
+            $age = $epoch === null ? null : now()->timestamp - (int) $epoch;
+            if ($locationSource === 'manual') {
+                // User-selected map position, not a GPS fix. Never claim GPS accuracy.
+                unset($validated['accuracy_meters']);
+            } elseif (($age !== null && ($age > 900 || $age < -60)) || ($locationSource === 'last_known' && $age === null)) {
+                // Never block an emergency because a cached location expired.
+                unset($validated['latitude'], $validated['longitude'], $validated['accuracy_meters']);
+                $locationSource = null;
+            } elseif ($age !== null) {
+                $capturedAt = \Illuminate\Support\Carbon::createFromTimestamp((int) $epoch, config('app.timezone'));
+                if ($age > 30) $locationSource = 'last_known';
+            }
+        }
 
-        $requestId =
-            'website-'
-            . (string) Str::uuid();
+        $reportedAddress = trim((string) ($validated['reported_location_address'] ?? ''));
+        $hasAddressColumn = Schema::hasColumn('mobile_emergency_alerts', 'reported_location_address');
+        // Older mobile clients also read emergency_details; make manually supplied location explicit.
+        $locationNotes = [];
+        if ($locationSource === 'manual') $locationNotes[] = 'Reporter-selected map pin (not GPS).';
+        if ($reportedAddress !== '') $locationNotes[] = 'Reported emergency address: '.$reportedAddress;
+        if ($locationNotes) $validated['emergency_details'] = Str::limit(implode("\n", $locationNotes)."\n".$validated['emergency_details'], 1000, '');
+        $installationId = $this->installationId($request);
+        $requestId = 'website-'.hash('sha256', $installationId.'|'.($validated['submission_token'] ?? Str::uuid()));
+        $existing = MobileEmergencyAlert::query()->where('request_id', $requestId)
+            ->where('installation_id', $installationId)->where('source', 'website')->first();
+        if ($existing) return $this->accepted($request, $existing);
 
-        $alert =
+        $identityKey = $user instanceof User ? 'user:'.(int) $user->id : 'guest:'.hash('sha256', (string) $request->ip());
+        $rateKey = 'website-sos|'.$identityKey;
+        if (RateLimiter::tooManyAttempts($rateKey, 6)) {
+            return back()->withInput()->withErrors(['emergency_details' =>
+                'Too many distress signals submitted recently. Contact an emergency hotline directly.']);
+        }
+        try {
+            $alert =
             DB::transaction(
                 function () use (
                     $request,
                     $validated,
                     $user,
                     $installationId,
-                    $requestId
+                    $requestId,
+                    $locationSource,
+                    $capturedAt,
+                    $reportedAddress,
+                    $hasAddressColumn
                 ): MobileEmergencyAlert {
                     $alert =
                         MobileEmergencyAlert::query()
@@ -319,27 +391,18 @@ class WebsiteDistressSignalController extends Controller
                                     ],
 
                                 'contact_number' =>
-                                    $validated[
-                                        'contact_number'
-                                    ],
+                                    $validated['contact_number'] ?? null,
 
                                 'latitude' =>
-                                    $validated[
-                                        'latitude'
-                                    ],
+                                    $validated['latitude'] ?? null,
 
                                 'longitude' =>
-                                    $validated[
-                                        'longitude'
-                                    ],
+                                    $validated['longitude'] ?? null,
 
                                 'accuracy_meters' =>
-                                    $validated[
-                                        'accuracy_meters'
-                                    ] ?? null,
+                                    isset($validated['latitude'], $validated['longitude']) ? ($validated['accuracy_meters'] ?? null) : null,
 
-                                'location_source' =>
-                                    'current',
+                                'location_source' => $locationSource,
 
                                 'source' =>
                                     'website',
@@ -364,6 +427,13 @@ class WebsiteDistressSignalController extends Controller
                                     now(),
                             ]);
 
+                    if ($hasAddressColumn && $reportedAddress !== '') {
+                        $alert->forceFill(['reported_location_address' => $reportedAddress]);
+                    }
+                    // Additive migration; older deployments can still accept SOS before it runs.
+                    if ($capturedAt !== null && Schema::hasColumn('mobile_emergency_alerts', 'location_captured_at')) {
+                        $alert->forceFill(['location_captured_at' => $capturedAt]);
+                    }
                     $alert->forceFill([
                         'alert_code' =>
                             'SOS-'
@@ -442,7 +512,7 @@ class WebsiteDistressSignalController extends Controller
                                     . ': '
                                     . $summary
                                     . ' Mobile: '
-                                    . $alert->contact_number
+                                    . ($alert->contact_number ?: 'Not provided')
                                     . '.',
 
                                 'is_read' =>
@@ -457,20 +527,14 @@ class WebsiteDistressSignalController extends Controller
                 }
             );
 
-        RateLimiter::hit(
-            $rateKey,
-            60
-        );
-
-        return redirect()
-            ->route(
-                'distress-signal.create'
-            )
-            ->with(
-                'success',
-                'Distress signal '
-                . $alert->alert_code
-                . ' was sent successfully. Responders have been notified.'
-            );
+        } catch (QueryException $exception) {
+            // Unique request_id also covers simultaneous retries. Do not swallow unrelated database failures.
+            $existing = MobileEmergencyAlert::query()->where('request_id', $requestId)
+                ->where('installation_id', $installationId)->where('source', 'website')->first();
+            if (! $existing) throw $exception;
+            return $this->accepted($request, $existing);
+        }
+        RateLimiter::hit($rateKey, 60);
+        return $this->accepted($request, $alert);
     }
 }

@@ -38,6 +38,22 @@ final class WebsiteGlobalUiConsistencyTest extends TestCase
         }
     }
 
+    public function test_shared_picker_and_report_range_keep_native_controls(): void
+    {
+        $picker = $this->source('resources/views/components/website-rounded-selects.blade.php');
+        $reports = $this->source('resources/views/reports/index.blade.php');
+        $this->assertStringContainsString('::picker-icon', $picker);
+        $this->assertStringContainsString(':open::picker-icon', $picker);
+        $this->assertStringContainsString('transform:rotate(180deg)', $picker);
+        $this->assertStringContainsString('prefers-reduced-motion', $picker);
+        $this->assertStringContainsString('name="period"', $reports);
+        $this->assertStringContainsString('handleReportsTimelineChange(this)', $reports);
+        $this->assertStringContainsString('top: calc(100% + 8px)', $reports);
+        $live = $this->source('resources/views/reports/live.blade.php');
+        $this->assertSame(2, substr_count($live, 'class="tn-dropdown-triangle"'));
+        $this->assertStringNotContainsString('⌄', $live);
+    }
+
     public function test_shared_shell_preserves_existing_control_hooks(): void
     {
         $style = $this->source('resources/views/components/global-ui-consistency.blade.php');

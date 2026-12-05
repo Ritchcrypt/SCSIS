@@ -52,8 +52,7 @@ class BarangayMapController extends Controller
             ): array {
                 return [
                     'id' => $incident->id,
-                    'code' => $incident->incident_code
-                        ?? ('INC-' . $incident->id),
+                    'code' => 'INC-' . $incident->id,
                     'title' => $incident->display_title
                         ?? $incident->incident_title
                         ?? $incident->title

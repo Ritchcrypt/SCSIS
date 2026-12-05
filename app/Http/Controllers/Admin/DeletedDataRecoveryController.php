@@ -134,7 +134,7 @@ class DeletedDataRecoveryController extends Controller
         );
 
         return redirect()
-            ->route('admin.activity-logs.deleted-data.index')
+            ->route('admin.activity-logs.deleted-data.index', [], 303)
             ->with(
                 'success',
                 $deletedCount === 1

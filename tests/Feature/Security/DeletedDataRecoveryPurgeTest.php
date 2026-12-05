@@ -37,7 +37,8 @@ class DeletedDataRecoveryPurgeTest extends TestCase
         $beforeNotifications = DB::table('notifications')->count();
 
         $this->actingAs($admin)
-            ->post(route('admin.activity-logs.deleted-data.destroy-all'))
+            ->post('/admin/activity-logs/deleted-data/delete-all')
+            ->assertStatus(303)
             ->assertRedirect(route('admin.activity-logs.deleted-data.index'))
             ->assertSessionHas('success');
 
@@ -70,13 +71,32 @@ class DeletedDataRecoveryPurgeTest extends TestCase
         $this->actingAs($admin)
             ->get(route('admin.activity-logs.deleted-data.index'))
             ->assertOk()
-            ->assertSee('Delete Records')
+            ->assertSee('aria-label="Delete all recovery records permanently"', false)
+            ->assertDontSee('Delete Records')
+            ->assertSee('action="/admin/activity-logs/deleted-data/delete-all"', false)
+            ->assertDontSee('Restore supported application records deleted through TabangNow.')
             ->assertSee('data-confirm-title="Delete all recovery records?"', false)
             ->assertSee('data-confirm-button="Delete All Records"', false)
             ->assertSee('data-confirm-tone="danger"', false)
             ->assertSee('Back to Activity Logs');
 
         $this->assertDatabaseHas('deleted_data_archives', ['id' => $archive->id]);
+    }
+
+    public function test_get_cannot_purge_and_post_redirects_to_the_recovery_page(): void
+    {
+        $admin = $this->activeUser('admin');
+        $archive = $this->archive('incident', 54, 'Browser redirect test');
+        $path = '/admin/activity-logs/deleted-data/delete-all';
+
+        $this->actingAs($admin)->get($path)->assertStatus(405);
+        $this->assertDatabaseHas('deleted_data_archives', ['id' => $archive->id]);
+
+        $this->actingAs($admin)->followingRedirects()->post($path)
+            ->assertOk()
+            ->assertSee('Deleted Data Recovery')
+            ->assertSee('1 recovery record was permanently deleted.');
+        $this->assertDatabaseMissing('deleted_data_archives', ['id' => $archive->id]);
     }
 
     public function test_non_admin_roles_cannot_purge_recovery_snapshots(): void

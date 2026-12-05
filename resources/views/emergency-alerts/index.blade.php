@@ -3,6 +3,7 @@
 @section('title', 'Distress Signal | TabangNow')
 
 @section('content')
+@php($residentView = $residentView ?? false)
 <div class="space-y-6">
     <div class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
         <div class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -12,11 +13,16 @@
             </div>
 
             <div class="flex flex-wrap items-center gap-3">
+                <a href="{{ route('distress-signal.create') }}"
+                   data-tn-sos-report
+                   class="inline-flex items-center justify-center rounded-xl border border-red-600 bg-red-600 px-4 py-3 text-sm font-bold text-white shadow-sm hover:bg-red-700 focus-visible:outline-2 focus-visible:outline-red-500">
+                    Report Distress Signal
+                </a>
                 <div class="rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-800">
-                    {{ $alerts->total() }} total alert{{ $alerts->total() === 1 ? '' : 's' }}
+                    {{ $alerts->total() }} {{ $residentView ? 'report' : 'total alert' }}{{ $alerts->total() === 1 ? '' : 's' }}
                 </div>
 
-                @if ($alerts->total() > 0)
+                @if (!$residentView && $alerts->total() > 0)
                     <form method="POST"
                           action="{{ route('emergency-alerts.destroy-all.post') }}">
                         @csrf
@@ -34,15 +40,22 @@
         </div>
     </div>
 
+    @unless($residentView)
+    <div id="sosLiveStatus" role="status" hidden class="text-sm font-semibold text-red-700"
+         data-url="{{ route(auth()->user()->isAdmin() ? 'admin.mobile-sos.index' : 'official.mobile-sos.index', ['sos_pulse' => 1]) }}"
+         data-latest="{{ $pulse['latest'] }}" data-active="{{ $pulse['active'] }}">
+        <span id="sosLiveText"></span>
+        <a class="ml-2 underline" href="{{ route(auth()->user()->isAdmin() ? 'admin.mobile-sos.index' : 'official.mobile-sos.index') }}">Refresh alerts</a>
+    </div>
+    @endunless
     <div class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div class="overflow-x-auto">
             <table class="min-w-full divide-y divide-slate-200 text-sm">
                 <thead class="bg-slate-50">
                     <tr class="text-left text-xs font-bold uppercase tracking-wide text-slate-600">
-                        <th class="px-5 py-4">Alert</th>
+                        <th class="px-5 py-4">Name</th>
                         <th class="px-5 py-4">Emergency</th>
                         <th class="px-5 py-4">Mobile Number</th>
-                        <th class="px-5 py-4">Location</th>
                         <th class="px-5 py-4">Status</th>
                         <th class="px-5 py-4">Triggered</th>
                         <th class="px-5 py-4 text-center">Action</th>
@@ -52,8 +65,8 @@
                     @forelse ($alerts as $alert)
                         <tr class="align-top hover:bg-slate-50/70">
                             <td class="px-5 py-4">
-                                <div class="font-black text-slate-900">{{ $alert->alert_code }}</div>
-                                <div class="mt-1 text-xs text-slate-500">{{ $alert->display_name }}</div>
+                                <div class="font-semibold text-slate-900">{{ $alert->display_name }}</div>
+                                <div class="mt-1 text-xs text-slate-500" title="{{ $alert->alert_code }}">SOS-{{ $alert->id }}</div>
                             </td>
 
                             <td class="max-w-md px-5 py-4 text-slate-800">
@@ -64,15 +77,6 @@
                                 {{ $alert->contact_number ?: 'Not provided' }}
                             </td>
 
-                            <td class="px-5 py-4">
-                                @if ($alert->latitude !== null && $alert->longitude !== null)
-                                    <div class="font-semibold text-slate-800">
-                                        {{ $alert->location_source === 'last_known' ? 'Last known' : 'Current GPS' }}
-                                    </div>
-                                @else
-                                    <span class="text-slate-500">Unavailable</span>
-                                @endif
-                            </td>
 
                             <td class="px-5 py-4">
                                 <span class="inline-flex rounded-full px-3 py-1 text-xs font-black uppercase tracking-wide
@@ -82,35 +86,35 @@
                             </td>
 
                             <td class="whitespace-nowrap px-5 py-4 text-slate-700">
-                                {{ optional($alert->triggered_at)->format('M d, Y h:i A') ?? 'Unknown' }}
+                                {{ optional($alert->website_reported_at)->format('M d, Y h:i A') ?? 'Unknown' }}
                             </td>
 
                             <td class="px-5 py-4 text-center">
-                                <div class="flex flex-wrap items-center justify-center gap-2">
-                                    <a href="{{ route('emergency-alerts.show', $alert) }}"
-                                       class="inline-flex items-center rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 shadow-sm hover:bg-slate-50">
-                                        View
-                                    </a>
+                                <div class="flex flex-nowrap items-center justify-center gap-2">
+                                    <x-action-icon type="view" :href="$residentView ? route('distress-signal.create', ['receipt'=>1, 'receipt_id'=>$alert->id]) : route('emergency-alerts.show', $alert)" label="View distress signal" />
 
+                                    @unless($residentView)
                                     <form method="POST"
                                           action="{{ route('emergency-alerts.destroy.post', $alert) }}">
                                         @csrf
                                         <button type="submit"
-                                                data-confirm="Delete {{ $alert->alert_code }}? This distress signal will be removed from the responder module."
+                                                data-confirm="Delete SOS-{{ $alert->id }}? This distress signal will be removed from the responder module."
                                                 data-confirm-title="Delete distress signal"
                                                 data-confirm-button="Delete"
                                                 data-confirm-tone="danger"
-                                                class="inline-flex items-center rounded-lg border border-red-300 bg-white px-3 py-2 text-xs font-bold text-red-700 shadow-sm hover:bg-red-50">
-                                            Delete
+                                                title="Delete distress signal" aria-label="Delete distress signal"
+                                                class="tn-action-icon tn-action-icon-delete inline-flex h-10 w-10 items-center justify-center rounded-xl border shadow-sm">
+                                            <svg aria-hidden="true" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/></svg>
                                         </button>
                                     </form>
+                                    @endunless
                                 </div>
                             </td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="7" class="px-6 py-12 text-center text-slate-500">
-                                No distress signals have been received yet.
+                            <td colspan="6" class="px-6 py-12 text-center text-slate-500">
+                                {{ $residentView ? 'No distress signals reported yet.' : 'No distress signals have been received yet.' }}
                             </td>
                         </tr>
                     @endforelse
@@ -125,4 +129,28 @@
         @endif
     </div>
 </div>
+<script>
+(() => {
+    const panel = document.getElementById('sosLiveStatus');
+    if (!panel || panel.dataset.bound) return;
+    panel.dataset.bound = '1';
+    const text = document.getElementById('sosLiveText');
+    let stopped = false;
+    async function poll() {
+        if (stopped || !panel.isConnected) return;
+        try {
+            if (document.visibilityState === 'visible') {
+                const response = await fetch(panel.dataset.url, {headers:{Accept:'application/json'}, cache:'no-store', signal:AbortSignal.timeout(7000)});
+                if (!response.ok) throw new Error('Unavailable');
+                const result = await response.json();
+                const changed = result.latest !== Number(panel.dataset.latest) || result.active !== Number(panel.dataset.active);
+                text.textContent = changed ? 'Distress signals changed.' : '';
+                panel.hidden = !changed;
+            }
+        } catch (_) { text.textContent = 'Live connection interrupted.'; panel.hidden = false; }
+        if (!stopped) setTimeout(poll, 5000);
+    }
+    poll(); window.addEventListener('pagehide', () => { stopped = true; }, {once:true});
+})();
+</script>
 @endsection

@@ -309,6 +309,28 @@ final class DashboardDaoNewsService
         return $valid;
     }
 
+    /** Remove only recognized marketing parameters from a pasted web link.
+     *  Unknown queries, fragments and unsafe URLs remain subject to normal rejection.
+     */
+    public function normalizeWebSubmissionUrl(string $url): string
+    {
+        $url = trim($url);
+        if (strlen($url) > 1800 || preg_match('/[\x00-\x20\x7f]/', $url)
+            || str_contains($url, '#') || ! str_contains($url, '?')) {
+            return $url;
+        }
+        [$base, $query] = explode('?', $url, 2);
+        if (! $this->isTrustedUrl($base) || $query === '') {
+            return $url;
+        }
+        foreach (explode('&', $query) as $parameter) {
+            if (! preg_match('/^(?:utm_source|utm_medium|utm_campaign|utm_term|utm_content|utm_id|fbclid|gclid)=[A-Za-z0-9._~%+\-]*$/D', $parameter)) {
+                return $url;
+            }
+        }
+        return $base;
+    }
+
     /** Explicit host allowlist, *not* a suffix wildcard or a checkbox. */
     public function isTrustedUrl(string $url): bool
     {

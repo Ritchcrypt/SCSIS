@@ -6,17 +6,11 @@
 <div class="space-y-6">
     <div class="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:flex-row lg:items-center lg:justify-between">
         <div>
-            <p class="text-sm font-medium uppercase tracking-wide text-blue-700">
-                User Management
-            </p>
 
             <h1 class="mt-1 text-2xl font-bold text-slate-900">
                 Users
             </h1>
 
-            <p class="mt-2 max-w-3xl text-sm text-slate-600">
-                Manage DERU, official, and resident accounts. Retired accounts remain available for manual review.
-            </p>
         </div>
 
         <div class="flex flex-col gap-3 sm:flex-row">

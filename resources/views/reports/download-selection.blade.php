@@ -345,9 +345,6 @@
             </table>
         </div>
 
-        <div class="border-t border-slate-200 bg-slate-50 px-5 py-3 text-xs text-slate-500">
-            Scroll inside the list to move through the matching records. Use Expand List for a taller view.
-        </div>
     </form>
 </div>
 

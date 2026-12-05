@@ -300,7 +300,7 @@
                         <tr class="border-b border-slate-200 hover:bg-slate-50">
                             <td class="min-w-[110px] whitespace-nowrap px-6 py-4 align-top">
                                 <span class="text-sm font-bold text-slate-700">
-                                    #{{ $incident->id }}
+                                    INC-{{ $incident->id }}
                                 </span>
                             </td>
 

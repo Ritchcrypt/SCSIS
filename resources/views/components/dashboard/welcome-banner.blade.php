@@ -301,25 +301,47 @@
 
         const banner = document.querySelector('.tn-c21-dashboard-welcome[data-status-url]');
         if (!banner) return;
+        let request = null, disposed = false;
         const refresh = async () => {
-            if (document.visibilityState === 'hidden') return;
+            if (disposed || !banner.isConnected || document.hidden || request) return;
+            const controller = new AbortController();
+            request = controller;
+            const timeout = window.setTimeout(() => controller.abort(), 10000);
             try {
                 const response = await fetch(banner.dataset.statusUrl, {
-                    credentials: 'same-origin', cache: 'no-store',
+                    credentials: 'same-origin', cache: 'no-store', signal: controller.signal,
                     headers: { 'Accept': 'application/json' }
                 });
                 if (!response.ok) return;
                 const data = await response.json();
-                if (data.version && data.url && data.version !== banner.dataset.welcomeVersion) {
-                    banner.style.setProperty('--tn-welcome-photo', `url("${data.url}")`);
-                    banner.dataset.welcomeVersion = data.version;
+                if (data.version && data.url && String(data.version) !== banner.dataset.welcomeVersion) {
+                    const url = new URL(data.url, window.location.href);
+                    if (url.origin !== window.location.origin) return;
+                    const image = new Image();
+                    image.src = url.href;
+                    await Promise.race([image.decode(), new Promise((_, reject) => {
+                        if (controller.signal.aborted) reject(new Error('Image request cancelled'));
+                        else controller.signal.addEventListener('abort', () => reject(new Error('Image request cancelled')), {once:true});
+                    })]);
+                    if (disposed || !banner.isConnected || controller.signal.aborted) return;
+                    banner.style.setProperty('--tn-welcome-photo', `url(${JSON.stringify(url.href)})`);
+                    banner.dataset.welcomeVersion = String(data.version);
                 }
-            } catch (_) { /* Continue displaying the last known image. */ }
+            } catch (_) { /* Keep the previous image when a refresh fails. */ }
+            finally { window.clearTimeout(timeout); if (request === controller) request = null; }
         };
         const timer = window.setInterval(refresh, 20000);
-        window.addEventListener('pagehide', () => window.clearInterval(timer), { once: true });
-        document.addEventListener('visibilitychange', () => {
-            if (document.visibilityState === 'visible') refresh();
-        });
+        const visibility = () => { if (!document.hidden) refresh(); else request?.abort(); };
+        const dispose = () => {
+            disposed = true;
+            window.clearInterval(timer);
+            request?.abort();
+            document.removeEventListener('visibilitychange', visibility);
+            document.removeEventListener('livewire:navigating', dispose);
+            window.removeEventListener('pagehide', dispose);
+        };
+        window.addEventListener('pagehide', dispose, {once:true});
+        document.addEventListener('livewire:navigating', dispose, {once:true});
+        document.addEventListener('visibilitychange', visibility);
     })();
 </script>

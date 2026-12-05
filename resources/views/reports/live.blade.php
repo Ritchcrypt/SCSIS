@@ -21,7 +21,10 @@
 #tn-live-reports .lr-range-option{width:100%;text-align:left;display:block;background:transparent;border:0;color:inherit;font:inherit;cursor:pointer;padding:9px 10px;border-radius:8px}
 #tn-live-reports .lr-range-option:hover,#tn-live-reports .lr-range-option[aria-pressed=true]{background:var(--tn-accent-soft,#e2e8f0)}
 #tn-live-reports .lr-options[hidden],#tn-live-reports [hidden]{display:none!important}
-#tn-live-reports .lr-options{z-index:110}
+#tn-live-reports .lr-options{z-index:110;min-width:min(215px,100%)}
+#tn-live-reports summary{border-radius:14px;min-height:44px}
+#tn-live-reports .lr-filter > div{min-width:0}
+#tn-live-reports summary > span:first-child{min-width:0;overflow-wrap:anywhere}
 </style>
 <div id="tn-live-reports" class="space-y-5">
     <div class="lr-header">
@@ -36,7 +39,7 @@
             <div>
                 <label id="lr-category-label">Category</label>
                 <details id="lr-categories">
-                    <summary aria-labelledby="lr-category-label lr-category-summary"><span id="lr-category-summary">{{ count($categories) ? (count($categories) === 1 ? $categoryOptions[$categories[0]] : count($categories).' categories') : 'All records' }}</span><span aria-hidden="true">⌄</span></summary>
+                    <summary aria-labelledby="lr-category-label lr-category-summary"><span id="lr-category-summary">{{ count($categories) ? (count($categories) === 1 ? $categoryOptions[$categories[0]] : count($categories).' categories') : 'All records' }}</span><span class="tn-dropdown-triangle" aria-hidden="true">▾</span></summary>
                     <div class="lr-options">
                         <label class="sr-only" for="lr-category-search">Search categories</label>
                         <input id="lr-category-search" type="search" autocomplete="off" aria-label="Search categories">
@@ -51,7 +54,7 @@
             </div>
             @php($ranges = ['today'=>'Today','week'=>'Last 7 Days','month'=>'Last 30 Days','year'=>'This Year','custom'=>'Custom / Previous Dates'])
             <div><label id="lr-period-label">Range</label><input type="hidden" id="lr-period" name="period" value="{{ $period }}">
-                <details id="lr-period-picker"><summary aria-labelledby="lr-period-label lr-period-summary"><span id="lr-period-summary">{{ $ranges[$period] }}</span><span aria-hidden="true">⌄</span></summary>
+                <details id="lr-period-picker"><summary aria-labelledby="lr-period-label lr-period-summary"><span id="lr-period-summary">{{ $ranges[$period] }}</span><span class="tn-dropdown-triangle" aria-hidden="true">▾</span></summary>
                     <div class="lr-options"><input id="lr-period-search" type="search" autocomplete="off" aria-label="Search date ranges"><div class="lr-options-scroll">
                     @foreach($ranges as $key=>$title)<button type="button" class="lr-range-option" data-range="{{ $key }}" aria-pressed="{{ $period===$key ? 'true' : 'false' }}">{{ $title }}</button>@endforeach
                     <p id="lr-no-range" class="lr-muted" hidden>No matching ranges.</p></div></div>

@@ -48,6 +48,7 @@
 
             const distressUrl = @json(route($distressRouteName));
             const incidentsUrl = @json(route($incidentRouteName));
+            const reportingUrl = @json(route('distress-signal.create'));
             const distressLabel = @json($distressNavLabel);
 
             function normalizePath(url) {
@@ -64,7 +65,8 @@
 
                 return currentPath === distressPath
                     || currentPath.startsWith(`${distressPath}/`)
-                    || currentPath.startsWith('/emergency-alerts/');
+                    || currentPath.startsWith('/emergency-alerts/')
+                    || currentPath === normalizePath(reportingUrl);
             }
 
             function styleDistressSignalLink(link) {

@@ -15,8 +15,8 @@ final class WebsiteIncidentSearch
             }
         }
         $query->orWhereRaw("CAST(incidents.id AS CHAR) LIKE ? ESCAPE '!'", [$pattern]);
-        // The visible ID includes a leading #.
-        if (preg_match('/^%#([0-9]{1,18})%$/D', $pattern, $matches)) {
+        // Accept the short displayed reference and the earlier #ID format.
+        if (preg_match('/^%(?:#|INC-)([0-9]{1,18})%$/Di', $pattern, $matches)) {
             $query->orWhere('incidents.id', '=', $matches[1]);
         }
         if (Schema::hasColumn('incidents', 'priority')) {

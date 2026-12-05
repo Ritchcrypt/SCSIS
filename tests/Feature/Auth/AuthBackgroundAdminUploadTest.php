@@ -22,6 +22,45 @@ final class AuthBackgroundAdminUploadTest extends TestCase
         return new UploadedFile($path, 'background.png', 'image/png', null, true);
     }
 
+    // Generate real grayscale PNG fixtures without GD or a large pixel buffer.
+    private function sizedPicture(int $width, int $height): UploadedFile
+    {
+        $chunk = static fn (string $type, string $data): string =>
+            pack('N', strlen($data)).$type.$data.pack('N', crc32($type.$data));
+        $encoder = deflate_init(ZLIB_ENCODING_DEFLATE);
+        $row = str_repeat("\x00", $width + 1);
+        $compressed = '';
+        for ($y = 0; $y < $height; $y++) {
+            $compressed .= deflate_add($encoder, $row, ZLIB_NO_FLUSH);
+        }
+        $compressed .= deflate_add($encoder, '', ZLIB_FINISH);
+        $bytes = "\x89PNG\r\n\x1a\n"
+            .$chunk('IHDR', pack('NNCCCCC', $width, $height, 8, 0, 0, 0, 0))
+            .$chunk('IDAT', $compressed).$chunk('IEND', '');
+        return UploadedFile::fake()->createWithContent('background.png', $bytes);
+    }
+
+    public function test_large_background_is_accepted_and_oversized_images_preserve_it(): void
+    {
+        Storage::fake('local');
+        $this->actingAs($this->admin());
+        $route = route('admin.system-branding.auth-background.update');
+        $this->post($route, ['auth_background' => $this->sizedPicture(6000, 4000)])
+            ->assertRedirect(route('admin.system-branding.edit'))
+            ->assertSessionHasNoErrors();
+        $setting = SystemSetting::query()->firstOrFail();
+        $path = $setting->auth_background_path;
+        $this->assertNotNull($path);
+        Storage::disk('local')->assertExists($path);
+
+        foreach ([[8001, 1], [7500, 6000]] as [$width, $height]) {
+            $this->post($route, ['auth_background' => $this->sizedPicture($width, $height)])
+                ->assertSessionHasErrors('auth_background');
+            $this->assertSame($path, $setting->fresh()->auth_background_path);
+            Storage::disk('local')->assertExists($path);
+        }
+    }
+
     private function admin(): User
     {
         return User::factory()->create(['role' => 'admin', 'is_active' => true]);

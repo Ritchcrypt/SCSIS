@@ -235,6 +235,24 @@ class SecureUploadedFile implements ValidationRule
                 $configuration
             )
         ) {
+            if ($this->policy === 'auth_background') {
+                $info = @getimagesize($realPath);
+                if (is_array($info) && isset($info[0], $info[1], $info['mime'])
+                    && (int) $info[0] > 0 && (int) $info[1] > 0
+                    && Str::lower((string) $info['mime']) === $mimeType) {
+                    $width = (int) $info[0];
+                    $height = (int) $info[1];
+                    $maxWidth = (int) $configuration['max_width'];
+                    $maxHeight = (int) $configuration['max_height'];
+                    $maxPixels = number_format((int) $configuration['max_pixels']);
+                    $fail("This background is {$width} x {$height} pixels. Resize it to at most {$maxWidth} x {$maxHeight} pixels and {$maxPixels} total pixels, then upload again.");
+                } else {
+                    $fail('The background image could not be read. Save it again as JPG, PNG or WebP and retry.');
+                }
+
+                return;
+            }
+
             $fail(
                 'The :attribute image is invalid or exceeds the permitted dimensions.'
             );

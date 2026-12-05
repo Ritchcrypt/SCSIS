@@ -22,8 +22,6 @@
     :is(.overflow-y-auto,.overflow-auto,.overflow-y-scroll)[class*="rounded-"]::-webkit-scrollbar-track { background: transparent; margin-block: 8px; }
     :is(.overflow-y-auto,.overflow-auto,.overflow-y-scroll)[class*="rounded-"]::-webkit-scrollbar-thumb { background: var(--tn-border-strong,#94a3b8); border-radius: 12px; }
     :is(.overflow-y-auto,.overflow-auto,.overflow-y-scroll)[class*="rounded-"]::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
-    :is(.overflow-y-auto,.overflow-auto,.overflow-y-scroll).rounded-xl { clip-path: inset(0 round .75rem); }
-    :is(.overflow-y-auto,.overflow-auto,.overflow-y-scroll).rounded-2xl { clip-path: inset(0 round 1rem); }
     /* Explicit scroll interior for custom pickers; outer rounded surface is not the scrollbar. */
     #signup-barangay-options { border-radius: 8px; }
 </style>

@@ -21,7 +21,7 @@
       method="GET"
       action="{{ route('admin.reports.index') }}"
       class="relative z-40 m-0 p-0"
-      style="width: 330px; height: 64px; flex: 0 0 auto;">
+      style="width: 330px; max-width: 100%; min-width: 0; flex: 0 1 auto;">
     <input type="hidden"
            name="metric"
            value="{{ $selectedMetric ?? 'total' }}">
@@ -44,7 +44,7 @@
 
     <div id="reportCustomDateDropdown"
          class="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl"
-         style="display: {{ $period === 'custom' ? 'block' : 'none' }}; position: absolute; top: 68px; right: 0; width: 330px; z-index: 9999;">
+         style="display: {{ $period === 'custom' ? 'block' : 'none' }}; position: absolute; top: calc(100% + 8px); right: 0; width: 100%; z-index: 9999;">
         <div class="grid grid-cols-2 gap-3">
             <div>
                 <label for="reportDateFrom"
@@ -73,10 +73,7 @@
             </div>
         </div>
 
-        <div class="mt-3 flex items-center justify-between gap-3">
-            <span class="text-[11px] leading-4 text-slate-500">
-                Select a previous date range.
-            </span>
+        <div class="mt-3 flex items-center justify-end gap-3">
 
             <button type="submit"
                     id="reportCustomDateApply"

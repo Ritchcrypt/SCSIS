@@ -40,9 +40,6 @@
                 Barangay Map
             </h1>
 
-            <p class="mt-1 text-sm text-slate-500">
-                Incident pins use DERU-assessed severity. Reports awaiting assessment remain visible as neutral gray pins.
-            </p>
         </div>
 
         <div class="rounded-xl border border-slate-200 bg-white px-5 py-3 shadow-sm">
