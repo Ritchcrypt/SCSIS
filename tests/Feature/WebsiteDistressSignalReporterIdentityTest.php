@@ -499,7 +499,7 @@ class WebsiteDistressSignalReporterIdentityTest extends TestCase
         $this->get(route('emergency-alerts.show', ['emergencyAlert'=>$alert, 'lookup_address'=>1]))->assertOk()
             ->assertSee('Status History')->assertSee('Acknowledged')->assertSee('aria-label="Location"', false)->assertDontSee('Location Details')
             ->assertSeeInOrder(['aria-label="Report summary"','aria-label="Location"','aria-label="Response"','aria-label="Status history"'], false)
-            ->assertSee('data-sos-history-scroll="-1"', false)->assertSee('data-sos-history-scroll="1"', false)
+            ->assertSee('tn-sos-history-list', false)->assertDontSee('data-sos-history-scroll=', false)
             ->assertSee('Use the recorded pin.')->assertDontSee('Registered address')
             ->assertSee('tn-history-entry', false)->assertSee('data-auto-load="true"', false)
             ->assertDontSee('aria-label="Delete distress signal"', false);

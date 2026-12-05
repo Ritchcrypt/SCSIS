@@ -25,15 +25,22 @@ class MobileEmergencyAlertController extends Controller
         if ($request->boolean('sos_pulse')) {
             return response()->json($pulse)->header('Cache-Control', 'private, no-store');
         }
+        $rawName = $request->query('q');
+        $name = is_string($rawName) ? mb_substr(trim($rawName), 0, 255) : '';
+        $rawStatus = $request->query('status');
+        $status = in_array($rawStatus, ['active', 'resolved'], true) ? $rawStatus : '';
         $alerts = MobileEmergencyAlert::query()
+            ->websiteListFilter($name, $status)
             ->with('user:id,name,role')
             ->latest('triggered_at')
             ->latest('id')
-            ->paginate(20);
+            ->paginate(20)->appends(array_filter(['q' => $name, 'status' => $status], fn ($value) => $value !== ''));
 
         return view('emergency-alerts.index', [
             'alerts' => $alerts,
             'pulse' => $pulse,
+            'searchName' => $name,
+            'searchStatus' => $status,
         ]);
     }
 

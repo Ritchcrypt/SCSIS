@@ -753,10 +753,7 @@ $agencyOptions = $agencyOptions ?? [
                         </div>
                     </div>
                     @if (count($histories))
-                        <div class="tn-history-controls" aria-label="Scroll status history">
-                            <button type="button" data-tn-history-scroll="-1" aria-controls="tnIncidentHistoryList" aria-label="Scroll status history up">↑</button>
-                            <button type="button" data-tn-history-scroll="1" aria-controls="tnIncidentHistoryList" aria-label="Scroll status history down">↓</button>
-                        </div>
+                        <div class="tn-history-scroll-shell">
                         <div id="tnIncidentHistoryList" class="space-y-4 tn-history-list" tabindex="0" aria-label="Incident status history">
                             @foreach (collect($histories)->sortByDesc('id')->values() as $history)
                                 @php
@@ -812,6 +809,8 @@ $agencyOptions = $agencyOptions ?? [
                                     @endif
                                 </div>
                             @endforeach
+                        </div>
+                        @include('components.history-scroll-rail', ['historyScrollId' => 'tnIncidentHistoryList'])
                         </div>
                     @else
                         <div class="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center">

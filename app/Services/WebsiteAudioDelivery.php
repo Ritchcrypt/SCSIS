@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\UserNotification;
+use App\Models\MobileEmergencyAlert;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
@@ -15,16 +16,31 @@ final class WebsiteAudioDelivery
     {
         if ($notification->is_read || !$notification->web_audio_event) return;
         $actor = $notification->web_audio_actor_id;
-        // An unauthenticated SOS receipt is also an acknowledgement to its own sender.
-        if (!$actor && $notification->type === 'mobile_emergency_received') return;
         try {
             self::emit((int) $notification->user_id, $actor ? (int) $actor : null,
-                app(FirebasePushService::class)->resolveAlertTier($notification),
+                self::tier($notification),
                 $notification->type === 'mobile_emergency' ? 'emergency' : 'ordinary',
                 (string) $notification->web_audio_event, (int) $notification->id);
         } catch (\Throwable $e) {
             Log::warning('Website audio classification unavailable.', ['exception'=>get_class($e)]);
         }
+    }
+
+    /** Website only: retain the bell/mobile push, but never play a sender's own action. */
+    public static function tier(UserNotification $notification): string
+    {
+        $recipient = (int) $notification->user_id;
+        if ($notification->type === 'mobile_emergency_received'
+            || (int) $notification->web_audio_actor_id === $recipient) {
+            return 'silent';
+        }
+
+        if ($notification->type === 'mobile_emergency' && $notification->source_id
+            && MobileEmergencyAlert::query()->whereKey($notification->source_id)->where('user_id', $recipient)->exists()) {
+            return 'silent';
+        }
+
+        return app(FirebasePushService::class)->resolveAlertTier($notification);
     }
 
     public static function emit(int $recipient, ?int $actor, string $tier, string $channel = 'ordinary', ?string $event = null, ?int $subjectId = null): void
@@ -53,20 +69,27 @@ final class WebsiteAudioDelivery
         if (!Schema::hasTable('website_audio_deliveries')) return null;
         if (!Schema::hasColumn('website_audio_deliveries','subject_id')) return [];
         return DB::table('website_audio_deliveries as a')->where('a.user_id', $userId)
-            ->where(function ($q) {
-                $now = now()->getTimestampMs();
-                $q->where('a.issued_at_ms', '>=', $now - 300000)
-                    ->orWhere(fn ($critical) => $critical->where('a.tier', 'critical')->where('a.issued_at_ms', '>=', $now - 86400000));
-            })
+            // Read state is not audio acknowledgement. Each browser has its own playback receipt.
+            ->where('a.issued_at_ms', '>=', now()->getTimestampMs() - 86400000)
             ->whereNotNull('a.subject_id')
             ->where(function ($q) {
                 $q->where(function ($n) {
                     $n->whereIn('a.channel',['ordinary','emergency'])->whereExists(function ($n) {
-                        $n->selectRaw('1')->from('notifications as n')->whereColumn('n.id','a.subject_id')->whereColumn('n.user_id','a.user_id')->where(fn ($state) => $state->where('n.is_read',false)->orWhere('a.tier','critical'));
+                        $n->selectRaw('1')->from('notifications as n')->whereColumn('n.id','a.subject_id')->whereColumn('n.user_id','a.user_id')
+                            ->where('n.type', '<>', 'mobile_emergency_received')
+                            ->where(fn ($actor) => $actor->whereNull('n.web_audio_actor_id')->orWhereColumn('n.web_audio_actor_id', '<>', 'a.user_id')->orWhereColumn('n.web_audio_event', '<>', 'a.event'))
+                            ->where(fn ($source) => $source->where('n.type', '<>', 'mobile_emergency')->orWhereNotExists(function ($sos) {
+                                $sos->selectRaw('1')->from('mobile_emergency_alerts as sos')->whereColumn('sos.id','n.source_id')->whereColumn('sos.user_id','a.user_id');
+                            }));
                     });
                 })->orWhere(function ($c) {
                     $c->where('a.channel','chat')->whereExists(function ($m) {
-                        $m->selectRaw('1')->from('staff_chat_messages as m')->whereColumn('m.id','a.subject_id')->whereColumn('m.recipient_id','a.user_id')->whereNull('m.read_at');
+                        $m->selectRaw('1')->from('staff_chat_messages as m')->whereColumn('m.id','a.subject_id')->whereColumn('m.recipient_id','a.user_id')->whereColumn('m.sender_id','<>','a.user_id')
+                            ->when(Schema::hasTable('staff_chat_history_preferences'), fn ($query) => $query->whereNotExists(function ($hidden) {
+                                $hidden->selectRaw('1')->from('staff_chat_history_preferences as h')
+                                    ->whereColumn('h.user_id','m.recipient_id')->whereColumn('h.peer_id','m.sender_id')
+                                    ->whereColumn('h.hidden_through_id','>=','m.id');
+                            }));
                     });
 
                 });

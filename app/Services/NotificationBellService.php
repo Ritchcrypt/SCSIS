@@ -53,13 +53,13 @@ class NotificationBellService
         if ($includeAlertTier && Schema::hasColumn('notifications', 'web_audio_event')) {
             $audioEvents = UserNotification::query()->where('user_id', (int) $user->id)
                 ->whereNotNull('web_audio_event')->where('web_audio_event_at', '>=', now()->subMinutes(5))
-                ->where('is_read', false)->whereNotIn('type', ['case_created','case_updated','case_deleted'])
+                ->whereNotIn('type', ['case_created','case_updated','case_deleted'])
                 ->orderByDesc('web_audio_event_at')->orderByDesc('id')->limit(100)->get()
                 ->map(fn (UserNotification $n) => [
                     'event' => $n->web_audio_event,
                     'id' => (int) $n->id,
                     'issued_at_ms' => \Illuminate\Support\Carbon::parse($n->web_audio_event_at)->getTimestampMs(),
-                    'tier' => (int) $n->web_audio_actor_id === (int) $user->id ? 'silent' : app(FirebasePushService::class)->resolveAlertTier($n),
+                    'tier' => WebsiteAudioDelivery::tier($n),
                     'channel' => $n->type === 'mobile_emergency' ? 'emergency' : 'ordinary',
                 ])->values();
         }
@@ -123,6 +123,9 @@ class NotificationBellService
             'unread_count' => $unread->count(),
             'notifications' => $history->map(function (UserNotification $notification) use ($user, $unreadIds): array {
                 $item = $this->formatNotification($notification, $user);
+                if (in_array($item['type'], \App\Support\WebsiteDistressNotificationTarget::TYPES, true)) {
+                    $item['fallback_url'] = \App\Support\WebsiteDistressNotificationTarget::url($user, $notification);
+                }
                 $item['is_read'] = ! $unreadIds->has($notification->id);
 
                 return $item;
@@ -233,7 +236,7 @@ class NotificationBellService
         }
 
         return [
-            ...($includeAlertTier ? ['alert_tier' => app(FirebasePushService::class)->resolveAlertTier($notification)] : []),
+            ...($includeAlertTier ? ['alert_tier' => WebsiteAudioDelivery::tier($notification)] : []),
             'id' => (int) $notification->id,
             'type' => strtolower(trim((string) ($notification->type ?? 'notification'))),
             'source_id' => $notification->source_id !== null

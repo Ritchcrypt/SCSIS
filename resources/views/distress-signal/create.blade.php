@@ -50,7 +50,8 @@
                     <p class="mt-4 text-sm">Use the recorded pin.</p>
                 @endif
                 @if ($receipt->latitude !== null && $receipt->longitude !== null)
-                    @include('distress-signal.location-viewer', ['viewerId' => 'saved-distress-location', 'viewerLatitude' => $receipt->latitude, 'viewerLongitude' => $receipt->longitude, 'viewerAccuracy' => $receipt->accuracy_meters, 'viewerLabel' => '', 'viewerCompact' => true, 'viewerAutoLoad' => true, 'viewerWatchResponder' => $registeredUser && $registeredUser->isActive() && ($registeredUser->isResident() || $registeredUser->isAdmin() || $registeredUser->isOfficial()) && (int) $receipt->user_id === (int) $registeredUser->id && in_array($receipt->status, ['active', 'acknowledged'], true), 'viewerLiveAlertId' => $receipt->id])
+                    @include('distress-signal.location-confirmation', ['locationAlert'=>$receipt])
+                    @include('distress-signal.location-viewer', ['viewerId' => 'saved-distress-location', 'viewerLatitude' => $receipt->latitude, 'viewerLongitude' => $receipt->longitude, 'viewerAccuracy' => $receipt->accuracy_meters, 'viewerLabel' => '', 'viewerCompact' => true, 'viewerAutoLoad' => true, 'viewerWatchResponder' => $receipt->source === 'website' && $registeredUser && $registeredUser->isActive() && ($registeredUser->isResident() || $registeredUser->isAdmin() || $registeredUser->isOfficial()) && (int) $receipt->user_id === (int) $registeredUser->id && in_array($receipt->status, ['active', 'acknowledged'], true), 'viewerLiveAlertId' => $receipt->id])
                 @elseif ($registeredUser && $receipt->status !== 'resolved')
                     <p class="mt-4 text-sm">No SOS pin was recorded. Live map navigation is unavailable for this report.</p>
                 @endif
@@ -221,7 +222,7 @@
             </div>
 
             <div class="grid gap-2" data-sos-location-compact>
-                <p id="distressLocationStatus" role="status" aria-live="polite" class="text-xs text-slate-600">Finding device location…</p>
+                <p id="distressLocationStatus" data-location-state="pending" role="status" aria-live="polite" class="text-xs text-slate-600">Finding device location…</p>
                 <details id="distressPinEditor" class="rounded-xl border border-slate-300 p-3">
                     <summary class="cursor-pointer text-sm font-semibold">Confirm or correct emergency location</summary>
                     <div class="mt-3 grid gap-2">
@@ -302,6 +303,7 @@
             lat.value = String(point.lat); lng.value = String(point.lon);
             accuracy.value = epoch.value = ''; source.value = 'manual';
             status.textContent = 'Emergency location selected on map.';
+            status.dataset.locationState = 'confirmed';
             updateEditor();
         });
         document.getElementById('useDeviceSOSLocation').addEventListener('click', () => {
@@ -313,7 +315,7 @@
         function clearLocation(message) {
             if (manual) return;
             lat.value = lng.value = accuracy.value = source.value = epoch.value = '';
-            status.textContent = message; updateEditor();
+            status.textContent = message; status.dataset.locationState = 'pending'; updateEditor();
         }
         function displayFix(position) {
             const age = Date.now() - position.timestamp;
@@ -332,6 +334,7 @@
             epoch.value = String(Math.floor(position.timestamp / 1000));
             status.textContent = (cached ? 'Last known device location' : 'Current device location') +
                 (accuracy.value && meters <= 75 ? '' : ' · approximate — check the pin if possible');
+            status.dataset.locationState = cached ? 'cached' : 'confirmed';
             updateEditor(); return true;
         }
         function locate() {

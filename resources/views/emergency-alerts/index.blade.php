@@ -3,7 +3,13 @@
 @section('title', 'Distress Signal | TabangNow')
 
 @section('content')
-@php($residentView = $residentView ?? false)
+@php
+    $residentView = $residentView ?? false;
+    $searchName = $searchName ?? '';
+    $searchStatus = $searchStatus ?? '';
+    $hasFilters = $searchName !== '' || $searchStatus !== '';
+    $indexRoute = $residentView ? 'resident.mobile-sos.index' : (auth()->user()->isAdmin() ? 'admin.mobile-sos.index' : 'official.mobile-sos.index');
+@endphp
 <div class="space-y-6">
     <div class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
         <div class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -19,10 +25,10 @@
                     Report Distress Signal
                 </a>
                 <div class="rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-800">
-                    {{ $alerts->total() }} {{ $residentView ? 'report' : 'total alert' }}{{ $alerts->total() === 1 ? '' : 's' }}
+                    {{ $alerts->total() }} {{ $hasFilters ? 'matching report' : ($residentView ? 'report' : 'total alert') }}{{ $alerts->total() === 1 ? '' : 's' }}
                 </div>
 
-                @if (!$residentView && $alerts->total() > 0)
+                @if (!$residentView && !$hasFilters && $alerts->total() > 0)
                     <form method="POST"
                           action="{{ route('emergency-alerts.destroy-all.post') }}">
                         @csrf
@@ -38,6 +44,18 @@
                 @endif
             </div>
         </div>
+        <form method="GET" action="{{ route($indexRoute) }}" role="search" aria-label="Filter distress signals" class="mt-4 flex flex-wrap items-center gap-2">
+            <input type="search" name="q" value="{{ $searchName }}" maxlength="255" placeholder="Search by name" aria-label="Search by name" class="min-w-0 flex-1 rounded-xl border border-slate-300 px-4 py-2.5 text-sm sm:max-w-sm">
+            <select name="status" aria-label="Filter by status" class="rounded-xl border border-slate-300 px-4 py-2.5 text-sm" onchange="this.form.requestSubmit()">
+                <option value="" @selected($searchStatus === '')>All statuses</option>
+                <option value="active" @selected($searchStatus === 'active')>Active</option>
+                <option value="resolved" @selected($searchStatus === 'resolved')>Resolved</option>
+            </select>
+            <button type="submit" class="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold">Search</button>
+            @if ($hasFilters)
+                <a href="{{ route($indexRoute) }}" class="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold">Clear</a>
+            @endif
+        </form>
     </div>
 
     @unless($residentView)
@@ -45,7 +63,7 @@
          data-url="{{ route(auth()->user()->isAdmin() ? 'admin.mobile-sos.index' : 'official.mobile-sos.index', ['sos_pulse' => 1]) }}"
          data-latest="{{ $pulse['latest'] }}" data-active="{{ $pulse['active'] }}">
         <span id="sosLiveText"></span>
-        <a class="ml-2 underline" href="{{ route(auth()->user()->isAdmin() ? 'admin.mobile-sos.index' : 'official.mobile-sos.index') }}">Refresh alerts</a>
+        <a class="ml-2 underline" href="{{ route($indexRoute, array_filter(['q' => $searchName, 'status' => $searchStatus], fn ($value) => $value !== '')) }}">Refresh alerts</a>
     </div>
     @endunless
     <div class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -114,7 +132,7 @@
                     @empty
                         <tr>
                             <td colspan="6" class="px-6 py-12 text-center text-slate-500">
-                                {{ $residentView ? 'No distress signals reported yet.' : 'No distress signals have been received yet.' }}
+                                {{ $hasFilters ? 'No matching distress signals.' : ($residentView ? 'No distress signals reported yet.' : 'No distress signals have been received yet.') }}
                             </td>
                         </tr>
                     @endforelse

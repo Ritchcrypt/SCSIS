@@ -59,6 +59,7 @@
             <section class="tn-sos-detail-section" aria-label="Location">
                 <h2 class="text-base font-bold text-slate-900">Location</h2>
                 @if ($hasCoordinates)
+                    @include('distress-signal.location-confirmation', ['locationAlert'=>$alert])
                     <dl class="tn-sos-detail-fields mt-4 text-sm">
                         <div class="tn-sos-wide"><p class="font-semibold">{{ $emergencyAddress && !str_starts_with($emergencyAddress, 'Reporter-provided: ') ? $emergencyAddress : 'Use the recorded pin.' }}</p>
                             @if ($emergencyAddress && str_starts_with($emergencyAddress, 'Near '))<p class="mt-1 text-xs"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a></p>@endif

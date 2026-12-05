@@ -53,19 +53,9 @@ class NotificationOpenController extends Controller
             );
         }
 
-        if (in_array($type, [
-            'mobile_emergency_received',
-            'mobile_emergency_acknowledged',
-            'mobile_emergency_resolved',
-        ], true)) {
-            return redirect()->to($this->dashboardUrl($role));
+        if (in_array($type, \App\Support\WebsiteDistressNotificationTarget::TYPES, true)) {
+            return redirect()->to(\App\Support\WebsiteDistressNotificationTarget::url($user, $notification));
         }
-        if ($type === 'mobile_emergency') {
-            return redirect()->to(
-                $this->mobileEmergencyUrl($role, $notification)
-            );
-        }
-
 
         if (in_array($type, ['announcement', 'calamity'], true)) {
             return redirect()->to($this->announcementUrl($role));
@@ -208,28 +198,6 @@ class NotificationOpenController extends Controller
 
         return $this->dashboardUrl($role);
     }
-
-    private function mobileEmergencyUrl(
-        string $role,
-        UserNotification $notification
-    ): string {
-        if (! in_array($role, ['admin', 'official', 'dao'], true)) {
-            return $this->dashboardUrl($role);
-        }
-
-        $sourceId = $this->sourceId($notification);
-
-        if (
-            $sourceId
-            && $this->recordExists('mobile_emergency_alerts', $sourceId)
-            && Route::has('emergency-alerts.show')
-        ) {
-            return route('emergency-alerts.show', $sourceId);
-        }
-
-        return $this->dashboardUrl($role);
-    }
-
 
     private function announcementUrl(string $role): string
     {

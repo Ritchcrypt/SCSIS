@@ -20,7 +20,7 @@ final class WebsiteAudioPresenceSidebarTest extends TestCase
     {
         return User::factory()->create(['role'=>$role,'is_active'=>true,'status'=>true]);
     }
-    public function test_audio_queue_keeps_critical_events_for_independent_device_acknowledgment(): void
+    public function test_audio_queue_keeps_all_tiers_for_independent_device_acknowledgment(): void
     {
         $sender=$this->actor('admin'); $recipient=$this->actor('official'); $outsider=$this->actor('resident');
         Route::middleware(['web','auth'])->post('/_test/audio-queue', function() use($sender,$recipient) {
@@ -47,21 +47,20 @@ final class WebsiteAudioPresenceSidebarTest extends TestCase
         $this->assertSame(array_column($events,'event'),array_column($afterCritical,'event'));
         $this->assertCount(2,array_filter($afterCritical,fn ($event) => $event['tier']==='critical' && (int) $event['subject_id']===(int) $critical->id));
 
-        // Ordinary notifications still stop delivery once the actual subject is read.
+        // Reading a notification is independent of each browser audio receipt.
         $ordinary = UserNotification::query()->where('user_id',$recipient->id)
             ->where('type','resident_complaint')->orderBy('id')->firstOrFail();
         $ordinary->acknowledge($recipient->id);
         $afterOrdinary = $this->getJson(route('notifications.pulse'))->assertOk()
-            ->assertJsonCount(5,'data.audio_delivery_events')->json('data.audio_delivery_events');
-        $expected = array_values(array_filter($events,fn ($event) => (int) $event['subject_id']!==(int) $ordinary->id));
-        $this->assertSame(array_column($expected,'event'),array_column($afterOrdinary,'event'));
+            ->assertJsonCount(6,'data.audio_delivery_events')->json('data.audio_delivery_events');
+        $this->assertSame(array_column($events,'event'),array_column($afterOrdinary,'event'));
         $this->actingAs($outsider)->getJson(route('notifications.pulse'))->assertOk()->assertJsonCount(0,'data.audio_delivery_events');
         DB::table('website_audio_deliveries')->where('user_id',$recipient->id)->update(['issued_at_ms'=>now()->getTimestampMs()-300001]);
-        $this->actingAs($recipient)->getJson(route('notifications.pulse'))->assertOk()->assertJsonCount(2,'data.audio_delivery_events');
+        $this->actingAs($recipient)->getJson(route('notifications.pulse'))->assertOk()->assertJsonCount(6,'data.audio_delivery_events');
         DB::table('website_audio_deliveries')->where('user_id',$recipient->id)->update(['issued_at_ms'=>now()->getTimestampMs()-86400001]);
         $this->getJson(route('notifications.pulse'))->assertOk()->assertJsonCount(0,'data.audio_delivery_events');
     }
-    public function test_chat_retry_does_not_duplicate_audio_and_read_cancels_delivery(): void
+    public function test_chat_retry_does_not_duplicate_audio_and_read_preserves_delivery(): void
     {
         $sender=$this->actor('admin'); $recipient=$this->actor('official');
         $body=['body'=>'Coordinate','client_token'=>(string) Str::uuid()];
@@ -70,7 +69,33 @@ final class WebsiteAudioPresenceSidebarTest extends TestCase
         $this->getJson(route('notifications.pulse'))->assertOk()->assertJsonCount(0,'data.audio_delivery_events');
         $this->actingAs($recipient)->getJson(route('notifications.pulse'))->assertOk()->assertJsonCount(1,'data.audio_delivery_events')->assertJsonPath('data.audio_delivery_events.0.channel','chat')->assertJsonPath('data.audio_delivery_events.0.tier','low');
         $this->postJson(route('staff-chat.read',$sender->id),['first_id'=>$id,'last_id'=>$id])->assertOk();
+        $this->getJson(route('notifications.pulse'))->assertOk()->assertJsonCount(1,'data.audio_delivery_events');
+        // Reverse direction: the former recipient becomes the sender.
+        $reply=['body'=>'Received', 'client_token'=>(string) Str::uuid()];
+        $replyId=$this->postJson(route('staff-chat.send',$sender->id),$reply)->assertCreated()->json('message.id');
+        $this->getJson(route('notifications.pulse'))->assertOk()->assertJsonCount(1,'data.audio_delivery_events');
+        $this->actingAs($sender)->getJson(route('notifications.pulse'))->assertOk()->assertJsonCount(1,'data.audio_delivery_events')->assertJsonPath('data.audio_delivery_events.0.subject_id',$replyId);
+        $this->deleteJson(route('staff-chat.delete-conversation',$recipient->id))->assertOk();
         $this->getJson(route('notifications.pulse'))->assertOk()->assertJsonCount(0,'data.audio_delivery_events');
+    }
+    public function test_all_message_types_are_recipient_only_in_both_directions(): void
+    {
+        $a=$this->actor('admin'); $b=$this->actor('resident');
+        $types=['incident_message','incident_reported','incident_status_update','announcement','resident_complaint','resident_complaint_status_update','resident_complaint_proof','mobile_emergency_acknowledged','mobile_emergency_resolved'];
+        Route::middleware(['web','auth'])->post('/_test/audio-bidirectional/{recipient}', function(int $recipient) use($types) {
+            foreach ($types as $type) {
+                foreach ([(int) request()->user()->id,$recipient] as $id) {
+                    UserNotification::query()->create(['user_id'=>$id,'type'=>$type,'title'=>'Event','message'=>'Message','is_read'=>false]);
+                }
+            }
+            return response()->json(['ok'=>true]);
+        });
+        $this->actingAs($a)->postJson('/_test/audio-bidirectional/'.$b->id)->assertOk();
+        $this->getJson(route('notifications.pulse'))->assertOk()->assertJsonCount(0,'data.audio_delivery_events');
+        $this->actingAs($b)->getJson(route('notifications.pulse'))->assertOk()->assertJsonCount(count($types),'data.audio_delivery_events');
+        $this->postJson('/_test/audio-bidirectional/'.$a->id)->assertOk();
+        $this->getJson(route('notifications.pulse'))->assertOk()->assertJsonCount(count($types),'data.audio_delivery_events');
+        $this->actingAs($a)->getJson(route('notifications.pulse'))->assertOk()->assertJsonCount(count($types),'data.audio_delivery_events');
     }
     public function test_audio_poll_does_not_extend_inactivity_and_admin_can_see_last_active(): void
     {

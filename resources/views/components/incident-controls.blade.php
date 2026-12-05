@@ -12,10 +12,7 @@
 #adminMainContent .tn-incident-response-grid > * {min-width:0;}
 #adminMainContent .tn-incident-response-actions > section + section {border-top:1px solid var(--tn-border-strong,#cbd5e1);}
 #adminMainContent .tn-incident-location {border-top:1px solid var(--tn-border-strong,#cbd5e1);}
-#adminMainContent .tn-history-list {max-height:360px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:4px 10px;scrollbar-color:var(--tn-border-strong,#94a3b8) transparent;}
-#adminMainContent .tn-history-controls {display:flex;gap:6px;justify-content:flex-end;margin-bottom:8px;}
-#adminMainContent .tn-history-controls button {width:34px;height:34px;border-radius:10px;border:1px solid var(--tn-border-strong,#cbd5e1);background:var(--tn-surface,#fff);color:var(--tn-text-main,#0f172a);}
-#adminMainContent .tn-history-controls button:hover {background:var(--tn-accent-soft,#dbeafe);}
+#adminMainContent .tn-history-list {max-height:360px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-gutter:stable;padding:4px 10px;scrollbar-color:var(--tn-border-strong,#94a3b8) transparent;}
 #adminMainContent .tn-incident-location #incidentDetailMap {height:clamp(220px,30vh,300px);}
 @media (min-width:1100px) {
  #adminMainContent .tn-incident-staff-grid {grid-template-columns:minmax(0,1fr) minmax(0,1fr);}
@@ -56,3 +53,4 @@
 @media(max-width:1099px){#adminMainContent .tn-incident-staff-grid > .tn-incident-context{min-height:0;}}
 #adminMainContent .tn-incident-history #tnEscalationReasonPreview {overflow-wrap:anywhere;}
 </style>
+@include('components.history-scroll-rail-assets')

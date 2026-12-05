@@ -132,11 +132,6 @@ details[open] > summary .tn-dropdown-triangle { transform:rotate(180deg); }
  });
  const unlock=()=>document.querySelectorAll('form[data-tn-once]').forEach(form=>{locked.delete(form);form.removeAttribute('aria-busy');});
  window.addEventListener('pageshow',unlock);document.addEventListener('livewire:navigated',unlock);
- document.addEventListener('click',event=>{
-  const button=event.target instanceof Element?event.target.closest('[data-tn-history-scroll]'):null;
-  if(!button)return;const list=document.getElementById(button.getAttribute('aria-controls'));if(!list)return;
-  list.scrollBy({top:Number(button.dataset.tnHistoryScroll)*Math.max(80,list.clientHeight*.8),behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
- });
 })();
 </script>
 @endverbatim

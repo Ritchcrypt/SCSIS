@@ -40,7 +40,17 @@ class UserNotification extends Model
                 if (!$mutation || $notification->isDirty(['read_at','acknowledged_by','acknowledged_at'])) return;
             }
             // An account can still receive its own receipt in the bell, but it must not play audio.
-            $notification->web_audio_actor_id = $mutation ? $request->user()?->id : null;
+            $actor = $mutation ? $request->user()?->id : null;
+            if ($notification->source_id && in_array($notification->type, ['mobile_emergency', 'mobile_emergency_received', 'mobile_emergency_acknowledged', 'mobile_emergency_resolved'], true)) {
+                $column = match ($notification->type) {
+                    'mobile_emergency_acknowledged' => 'acknowledged_by',
+                    'mobile_emergency_resolved' => 'resolved_by',
+                    default => 'user_id',
+                };
+                // Fall back to the actual persisted SOS actor only when the request has none.
+                $actor ??= MobileEmergencyAlert::query()->whereKey($notification->source_id)->value($column);
+            }
+            $notification->web_audio_actor_id = $actor;
             $notification->web_audio_event = (string) \Illuminate\Support\Str::uuid();
             $notification->web_audio_event_at = now()->format('Y-m-d H:i:s.u');
         });

@@ -47,6 +47,30 @@ class MobileEmergencyAlert extends Model
         ];
     }
 
+    /** Website list filters; callers retain their existing authorization and ownership scope. */
+    public function scopeWebsiteListFilter(\Illuminate\Database\Eloquent\Builder $query, string $name, string $status): \Illuminate\Database\Eloquent\Builder
+    {
+        if ($status === 'active') {
+            $query->whereIn('status', ['active', 'acknowledged']);
+        } elseif ($status === 'resolved') {
+            $query->where('status', 'resolved');
+        }
+
+        if ($name !== '') {
+            // Treat LIKE wildcards as literal input, including the escape character.
+            $pattern = '%'.strtr(mb_strtolower($name), ['!' => '!!', '%' => '!%', '_' => '!_']).'%';
+            $query->where(function ($names) use ($pattern) {
+                $names->whereHas('user', fn ($user) => $user->whereRaw("LOWER(TRIM(name)) LIKE ? ESCAPE '!'", [$pattern]))
+                    ->orWhere(function ($fallback) use ($pattern) {
+                        $fallback->whereDoesntHave('user', fn ($user) => $user->whereRaw("TRIM(COALESCE(name, '')) <> ''"))
+                            ->whereRaw("LOWER(TRIM(reporter_name)) LIKE ? ESCAPE '!'", [$pattern]);
+                    });
+            });
+        }
+
+        return $query;
+    }
+
     public function device(): BelongsTo
     {
         return $this->belongsTo(MobileEmergencyDevice::class, 'device_id');

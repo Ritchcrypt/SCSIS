@@ -40,6 +40,14 @@ class WebsiteDistressSignalController extends Controller
     private function receipt(Request $request): ?MobileEmergencyAlert
     {
         $user = $request->user();
+        if ($user instanceof User && $user->isActive() && ($user->isResident() || $user->isAdmin() || $user->isOfficial()) && $request->filled('receipt_id')) {
+            $id = $request->input('receipt_id');
+            if (is_scalar($id) && ctype_digit((string) $id)) {
+                $mobile = MobileEmergencyAlert::query()->whereKey($id)->where('source', 'mobile')->where('user_id', $user->id)
+                    ->with(['user:id,name', 'acknowledgedBy:id,name', 'resolvedBy:id,name'])->first();
+                if ($mobile) return $mobile;
+            }
+        }
         $query = MobileEmergencyAlert::query()->where('source', 'website')
             ->where('installation_id', $this->installationId($request));
         if ($user instanceof User) {
@@ -61,13 +69,20 @@ class WebsiteDistressSignalController extends Controller
     {
         $user = $request->user();
         abort_unless($user instanceof User && $user->isActive() && $user->isResident(), 403);
+        $rawName = $request->query('q');
+        $name = is_string($rawName) ? mb_substr(trim($rawName), 0, 255) : '';
+        $rawStatus = $request->query('status');
+        $status = in_array($rawStatus, ['active', 'resolved'], true) ? $rawStatus : '';
         // Use exactly the same ownership scope as receipt access. Never include another user's alerts.
         $alerts = MobileEmergencyAlert::query()->where('source', 'website')
             ->where('user_id', $user->id)->where('installation_id', $this->installationId($request))
-            ->with('user:id,name,role')->latest('id')->paginate(20);
+            ->websiteListFilter($name, $status)
+            ->with('user:id,name,role')->latest('id')->paginate(20)
+            ->appends(array_filter(['q' => $name, 'status' => $status], fn ($value) => $value !== ''));
 
         return response()->view('emergency-alerts.index', [
             'alerts' => $alerts, 'residentView' => true,
+            'searchName' => $name, 'searchStatus' => $status,
         ])->header('Cache-Control', 'private, no-store');
     }
 

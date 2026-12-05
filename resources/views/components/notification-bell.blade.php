@@ -44,7 +44,7 @@
         </svg>
 
         @if ($unreadNotificationCount > 0)
-            <span class="absolute -right-2 -top-2 flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-red-500 px-1 text-xs font-bold text-white">
+            <span data-tn-bell-count class="absolute -right-2 -top-2 flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-red-500 px-1 text-xs font-bold text-white">
                 {{ $unreadNotificationCount > 99 ? '99+' : $unreadNotificationCount }}
             </span>
         @endif

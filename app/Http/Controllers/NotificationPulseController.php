@@ -20,6 +20,13 @@ class NotificationPulseController extends Controller
             'Authentication is required.'
         );
 
+        if ($request->boolean('bell')) {
+            return response()->json([
+                'user_id' => (int) $user->id,
+                'bell_html' => view('components.notification-bell')->render(),
+            ])->header('Cache-Control', 'no-store, private');
+        }
+
         $payload = $notificationBell->pulseForUser(
             $user, true
         );
@@ -31,6 +38,7 @@ class NotificationPulseController extends Controller
 
                 'data' => $payload,
 
+                'server_time_ms' => now()->getTimestampMs(),
                 'server_time' => now()
                     ->toIso8601String(),
             ])

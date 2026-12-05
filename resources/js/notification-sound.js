@@ -13,6 +13,10 @@
     const ackKey = prefix + 'audio-device-ack-v4';
     const backgroundKey = prefix + 'audio-background-heard-v4';
     const visitKey = prefix + 'audio-last-visit-v4';
+    const repeatKey = prefix + 'audio-repeat-due-v5';
+    const focusKey = prefix + 'audio-focus-v5';
+    const tabId = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;
+    const POLL_MS = 2000, REPEAT_MS = 10000, RETAIN_MS = 86400000;
     const pending = new Map();
     const localAck = new Set();
     const backgroundHeard = new Set();
@@ -22,19 +26,58 @@
     const load = (key, fallback) => {try {return JSON.parse(localStorage.getItem(key)) ?? fallback;} catch {return fallback;}};
     const save = (key,value) => {try {localStorage.setItem(key,JSON.stringify(value));}catch {}};
     const storedVisit = Number(load(visitKey,0));
-    // New devices receive recent events; returning devices catch up to one day of critical alerts.
+    // New devices receive recent events; returning devices catch up to one day of retained alerts.
     const baseline = storedVisit > 0 ? Math.max(startTime-86400000, storedVisit-5000) : startTime-300000;
     let offset = startTime-Date.now(), context, active=null, busy=false, flushing=false, stopped=false, paused=false;
     let timer, worker, retryAt=0, pollController, permissionBlocked=false;
     let audioReady=false, unlocking=false;
+    let bellBusy=false, bellSignature=null, bellDirty=true, bellRetryAt=0;
+    let transportRetryAt=0;
+    async function refreshBell(){
+        if(bellBusy||!bellDirty||!sameAccount()||paused||Date.now()<bellRetryAt)return;
+        const menu=document.querySelector('.tn-notification-menu');
+        if(!menu||menu.querySelector('.tn-bell-panel')?.contains(document.activeElement))return;
+        bellBusy=true;bellDirty=false;
+        try{
+            const url=new URL(pulseUrl,location.href);url.searchParams.set('bell','1');
+            const response=await fetch(url,{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(10000),headers:{Accept:'application/json','X-Requested-With':'XMLHttpRequest'}});
+            if(!response.ok||response.redirected)throw Error('Bell refresh unavailable');
+            const data=await response.json();
+            if(!sameAccount()||paused||String(data.user_id)!==userId||!menu.isConnected)return;
+            const next=new DOMParser().parseFromString(data.bell_html,'text/html').querySelector('.tn-notification-menu');
+            const panel=menu.querySelector('.tn-bell-panel'), replacement=next?.querySelector('.tn-bell-panel');
+            if(!panel||!replacement)throw Error('Bell markup unavailable');
+            if(panel.contains(document.activeElement)){bellDirty=true;return;}
+            const scroll=panel.querySelector('.tn-bell-list')?.scrollTop||0;
+            const count=next.querySelector('[data-tn-bell-count]');
+            menu.querySelector('[data-tn-bell-count]')?.remove();
+            if(count)menu.querySelector('summary')?.append(document.importNode(count,true));
+            panel.replaceChildren(...Array.from(replacement.children,node=>document.importNode(node,true)));
+            const list=panel.querySelector('.tn-bell-list');if(list)list.scrollTop=scroll;
+        }catch{bellDirty=true;bellRetryAt=Date.now()+15000;}
+        finally{bellBusy=false;}
+    }
     const sameAccount = () => !stopped && meta('notification-user-id') === userId && meta('notification-audio-scope') === scope;
-    const foreground = () => !document.hidden && document.hasFocus();
+    const localForeground = () => !document.hidden && document.hasFocus();
+    const foreground = () => localForeground() || Number(load(focusKey,{}).until)>Date.now();
+    function publishFocus(){
+        if(!sameAccount())return;
+        if(localForeground())save(focusKey,{owner:tabId,until:Date.now()+7000});
+        else if(load(focusKey,{}).owner===tabId)save(focusKey,{});
+    }
+    const repeatDue = id => Number(load(repeatKey,{})[id])||0;
+    function setRepeat(id,due){
+        const values=load(repeatKey,{});
+        if(due)values[id]=due;else delete values[id];
+        save(repeatKey,Object.fromEntries(Object.entries(values).filter(([,v])=>Number(v)>Date.now()-RETAIN_MS).slice(-2000)));
+    }
     const list = key => {const value=load(key,[]);return Array.isArray(value)?value:[];};
     const acked = () => new Set([...localAck,...list(ackKey)]);
     function remember(event) {
         localAck.add(event); if(localAck.size>2000)localAck.delete(localAck.values().next().value);
         save(ackKey,[...acked()].slice(-2000)); pending.delete(event); backgroundHeard.delete(event);
         save(backgroundKey,list(backgroundKey).filter(id=>id!==event));
+        setRepeat(event,0);
     }
     function markBackground(event) {
         backgroundHeard.add(event);
@@ -74,7 +117,7 @@
         if(!eligible(item))return false;
         const session={item,interrupted:false,started:false,background:!foreground(),stop:()=>{}};
         active=session;
-        function started(){session.started=true;session.background=!foreground();if(session.background&&item.tier==='critical')markBackground(item.event);permissionBlocked=false;audioReady=true;}
+        function started(){session.started=true;session.background=!foreground();if(session.background)markBackground(item.event);permissionBlocked=false;audioReady=true;}
         try{
             if(context?.state==='running'){
                 let buffer;
@@ -109,19 +152,23 @@
     }
     async function flush(){
         if(flushing||!sameAccount()||paused||Date.now()<retryAt||(permissionBlocked&&!audioReady&&!foreground()))return;
-        const item=[...pending.values()].filter(x=>eligible(x)&&(!x.retryAt||Date.now()>=x.retryAt)).sort((a,b)=>Number(!!a.played)-Number(!!b.played)||rank[b.tier]-rank[a.tier]||a.issued_at_ms-b.issued_at_ms)[0];
+        const item=[...pending.values()].filter(x=>eligible(x)&&Date.now()>=Math.max(x.retryAt||0,repeatDue(x.event))).sort((a,b)=>Number(!!repeatDue(a.event))-Number(!!repeatDue(b.event))||a.issued_at_ms-b.issued_at_ms||rank[b.tier]-rank[a.tier])[0];
         if(!item)return;
         flushing=true;
+        let advanced=false;
         const run=async()=>{
-            if(!eligible(item))return;
+            // Another tab may have played the event while this tab waited for the audio lock.
+            if(!eligible(item)||repeatDue(item.event)>Date.now())return;
+            if(foreground()&&list(backgroundKey).includes(item.event)){remember(item.event);advanced=true;return;}
             const complete=await play(item);
             if(complete&&eligible(item)){
-                if(item.tier==='critical'&&!foreground()){item.played=true;item.retryAt=Date.now()+10000;}
+                if(!foreground()){item.retryAt=Date.now()+REPEAT_MS;setRepeat(item.event,item.retryAt);}
                 else remember(item.event);
+                advanced=true;
             }else if(eligible(item))item.retryAt=Date.now()+1000;
         };
         try{if(navigator.locks?.request)await navigator.locks.request(prefix+'sound-v4',{ifAvailable:true},lock=>lock?run():undefined);else await run();}
-        catch{retryAt=Date.now()+1000;}finally{flushing=false;}
+        catch{retryAt=Date.now()+1000;}finally{flushing=false;if(advanced)queueMicrotask(()=>void flush());}
     }
     function consumeEvents(events){
         if(!Array.isArray(events))return; // A transport failure must not discard pending alerts.
@@ -130,19 +177,20 @@
         if(active&&(!current.has(active.item.event)||done.has(active.item.event)))stopActive();
         for(const item of events){
             const age=Date.now()+offset-Number(item.issued_at_ms);
-            if(typeof item.event!=='string'||!Object.hasOwn(assets,item.tier)||!Number.isFinite(age)||age>(item.tier==='critical'?86400000:300000)||Number(item.issued_at_ms)<baseline||done.has(item.event))continue;
+            if(typeof item.event!=='string'||!Object.hasOwn(assets,item.tier)||!Number.isFinite(age)||age>RETAIN_MS||Number(item.issued_at_ms)<baseline||done.has(item.event))continue;
             if(chatMuted(item)){remember(item.event);continue;}
             if(!pending.has(item.event))pending.set(item.event,item);
         }
-        if(active&&[...pending.values()].some(x=>!x.played&&rank[x.tier]>rank[active.item.tier]))stopActive();
+        // New arrivals never interrupt an already-playing alert. Fresh alerts precede repeats.
     }
     function enterWebsite(){
-        if(!sameAccount()||!foreground())return;
-        // A critical alert that has actually started on this device can stop when the recipient returns.
-        // An alert not yet played (autoplay blocked/offline) must still get its first audible delivery.
+        if(!sameAccount()||!localForeground())return;
+        publishFocus();
+        // Stop every previously heard background alert on return, without suppressing new arrivals.
+        // An unplayed alert still gets its first audible delivery.
         const heard=new Set([...backgroundHeard,...list(backgroundKey)]);
         for(const id of heard)remember(id);
-        if(active?.item.tier==='critical'&&heard.has(active.item.event))stopActive();
+        if(active&&heard.has(active.item.event))stopActive();
         wake();
     }
     function observe(channel,id,notification){
@@ -154,20 +202,23 @@
     }
     function handlePayload(payload){
         if(!sameAccount()||String(payload?.user_id)!==userId){stop();return;}
-            const serverTime=Date.parse(payload.server_time);if(Number.isFinite(serverTime))offset=serverTime-Date.now();
+            const serverTime=Number(payload.server_time_ms)||Date.parse(payload.server_time);if(Number.isFinite(serverTime))offset=serverTime-Date.now();
             const data=payload.data||{};
             observe('ordinary',Number(data.latest_notification_id),data.notification);
             observe('emergency',Number(data.latest_emergency_notification_id),data.emergency_notification);
             // Fallback uses existing notification events only when the transport queue is unavailable.
             const events=Array.isArray(data.audio_delivery_events)?data.audio_delivery_events:Array.isArray(data.audio_events)?data.audio_events.filter(x=>x.tier!=='silent').map(x=>({...x,subject_id:x.id,issued_at_ms:Number(x.issued_at_ms)})):null;
+            const signature=JSON.stringify([data.latest_notification_id,data.latest_emergency_notification_id,data.notification?.message,data.emergency_notification?.message,events?.map(x=>x.event)]);
+            if(signature!==bellSignature){bellSignature=signature;bellDirty=true;}
             consumeEvents(events);
+            if(bellDirty)void refreshBell();
             // Do not advance catch-up time past a still-unplayed event (reload/crash recovery).
             const earliest=[...pending.values()].reduce((n,x)=>Math.min(n,Number(x.issued_at_ms)),Date.now()+offset);
             save(visitKey,earliest-1);void flush();
     }
     function wake(){if(!sameAccount()||paused)return;if(worker){try{worker.postMessage({type:'poll'});}catch{worker.terminate();worker=undefined;startFallback();}}else void poll();void flush();}
     function stopTransport(){clearInterval(timer);timer=undefined;worker?.terminate();worker=undefined;pollController?.abort();}
-    function startFallback(){clearInterval(timer);timer=setInterval(()=>{void poll();void flush();},5000);void poll();}
+    function startFallback(){clearInterval(timer);timer=setInterval(()=>{publishFocus();void poll();void flush();},POLL_MS);void poll();}
     function startTransport(){
         stopTransport();
         if(typeof Worker==='function'){
@@ -180,7 +231,7 @@
                     if(worker!==candidate||paused||!sameAccount()){if(!sameAccount())stop();return;}
                     if(data?.type==='stop'){stop();return;}
                     if(data?.type==='payload')handlePayload(data.payload);
-                    if(data?.type==='tick')void flush();
+                    if(data?.type==='tick'){publishFocus();void flush();}
                 };
                 candidate.postMessage({type:'start',url:pulseUrl,userId});
                 return;
@@ -189,31 +240,33 @@
         startFallback();
     }
     async function poll(){
-        if(busy||paused||!sameAccount())return;busy=true;pollController=new AbortController();
+        if(busy||paused||!sameAccount()||Date.now()<transportRetryAt)return;busy=true;pollController=new AbortController();
         const deadline=setTimeout(()=>pollController?.abort(),10000);
         try{
             const response=await fetch(pulseUrl,{credentials:'same-origin',cache:'no-store',signal:pollController.signal,headers:{Accept:'application/json','X-Requested-With':'XMLHttpRequest'}});
             if([401,403,419].includes(response.status)||response.redirected){stop();return;}
+            if(response.status===429){transportRetryAt=Date.now()+Math.max(5000,(Number(response.headers.get('Retry-After'))||15)*1000);return;}
             if(!response.ok||!response.headers.get('content-type')?.includes('application/json'))return;
             handlePayload(await response.json());
         }catch{}finally{clearTimeout(deadline);busy=false;pollController=null;}
     }
-    function quietChat(ids){const wanted=new Set(ids.map(Number));for(const [id,item] of pending)if(item.channel==='chat'&&wanted.has(Number(item.subject_id)))remember(id);if(active?.item.channel==='chat'&&wanted.has(Number(active.item.subject_id)))stopActive();}
-    window.addEventListener('tabangnow:chat-read',e=>{if(String(e.detail?.user)===userId)quietChat(e.detail.ids||[]);});
+    // Chat can auto-mark a visible message read before the pulse; read state must not cancel sound.
+    window.addEventListener('tabangnow:chat-read',e=>{if(String(e.detail?.user)===userId)wake();});
     window.addEventListener('tabangnow:chat-sound-preference',e=>{if(String(e.detail?.user)===userId&&e.detail.muted){for(const [id,item] of pending)if(item.channel==='chat')remember(id);if(active?.item.channel==='chat')stopActive();}});
-    document.addEventListener('toggle',e=>{if(e.target?.matches?.('.tn-notification-menu')&&e.target.open){enterWebsite();}} ,true);
+    document.addEventListener('toggle',e=>{if(e.target?.matches?.('.tn-notification-menu')&&e.target.open){bellDirty=true;void refreshBell();enterWebsite();}} ,true);
     window.addEventListener('storage',e=>{if(e.key===ackKey){const done=acked();for(const [id] of pending)if(done.has(id))pending.delete(id);if(active&&done.has(active.item.event))stopActive();}});
     for(const event of ['pointerdown','pointerup','keydown','touchend'])document.addEventListener(event,unlockAudio,{capture:true,passive:true});
-    document.addEventListener('visibilitychange',()=>{if(!document.hidden)enterWebsite();else{if(active?.item.tier==='critical'&&active.started){active.background=true;markBackground(active.item.event);}wake();}});
+    function leaveWebsite(){publishFocus();if(active?.started&&!foreground()){active.background=true;markBackground(active.item.event);}wake();}
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden&&localForeground())enterWebsite();else leaveWebsite();});
     window.addEventListener('focus',enterWebsite);
-    window.addEventListener('blur',()=>{if(active?.item.tier==='critical'&&active.started){active.background=true;markBackground(active.item.event);}});
-    function stop(){stopped=true;stopTransport();stopActive();pending.clear();if(context&&context.state!=='closed')void context.close().catch(()=>{});}
-    window.addEventListener('pagehide',()=>{paused=true;stopTransport();stopActive();});
+    window.addEventListener('blur',leaveWebsite);
+    function stop(){if(load(focusKey,{}).owner===tabId)save(focusKey,{});stopped=true;stopTransport();stopActive();pending.clear();if(context&&context.state!=='closed')void context.close().catch(()=>{});}
+    window.addEventListener('pagehide',()=>{if(load(focusKey,{}).owner===tabId)save(focusKey,{});paused=true;stopTransport();stopActive();});
     window.addEventListener('pageshow',e=>{if(e.persisted&&!stopped){paused=false;start();enterWebsite();}});
     document.addEventListener('livewire:navigated',()=>{if(!sameAccount())stop();else{enterWebsite();}});
     function start(){startTransport();if(foreground())enterWebsite();}
     window.addEventListener('online',wake);
-    document.addEventListener('freeze',()=>{paused=true;stopTransport();stopActive();});
+    document.addEventListener('freeze',()=>{if(load(focusKey,{}).owner===tabId)save(focusKey,{});paused=true;stopTransport();stopActive();});
     document.addEventListener('resume',()=>{if(!stopped&&paused){paused=false;start();}});
     if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
 })();

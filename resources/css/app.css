@@ -2343,39 +2343,62 @@ html[data-theme='dark'] main .grid > a.bg-orange-50 .text-orange-900 {
     }
 }
 
-/*
-|--------------------------------------------------------------------------
-| TabangNow Website — Consistent Desktop Arrow Cursor
-|--------------------------------------------------------------------------
-| Cosmetic only: action buttons and links use the normal system arrow
-| instead of the browser's pointing-hand cursor. Text inputs retain
-| their I-beam, and ordinary interactions/focus/hover are unchanged.
-*/
+/* TN_CURSOR_POLICY_V42 — clickable website controls use the pointing hand.
+   Leave passive content, text editing, maps and draggable controls native. */
 :where(
-    a[href],
-    button,
-    summary,
-    [role="button"],
-    [role="link"],
-    [role="menuitem"],
-    input[type="button"],
-    input[type="submit"],
-    input[type="reset"],
-    input[type="checkbox"],
-    input[type="radio"],
-    label[for],
-    .tn-auth-remember
-),
-:where(
-    a[href],
-    button,
-    summary,
-    [role="button"],
-    [role="link"],
-    [role="menuitem"],
-    .tn-auth-remember
+    a[href], button, summary,
+    [role="button"], [role="link"], [role="menuitem"],
+    [role="menuitemcheckbox"], [role="menuitemradio"],
+    [role="tab"], [role="option"],
+    input:is([type="button"],[type="submit"],[type="reset"],[type="image"],[type="checkbox"],[type="radio"],[type="color"]),
+    select, label[for], label:has(input:is([type="checkbox"],[type="radio"])),
+    .tn-auth-remember, tr[onclick]
 ) :where(*) {
-    cursor: default !important;
+    cursor: inherit !important;
+}
+:where(
+    a[href], button, summary,
+    [role="button"], [role="link"], [role="menuitem"],
+    [role="menuitemcheckbox"], [role="menuitemradio"],
+    [role="tab"], [role="option"],
+    input:is([type="button"],[type="submit"],[type="reset"],[type="image"],[type="checkbox"],[type="radio"],[type="color"]),
+    select, label[for], label:has(input:is([type="checkbox"],[type="radio"])),
+    .tn-auth-remember, tr[onclick]
+) {
+    cursor: pointer !important;
+}
+/* A nested editable field must not inherit the hand from an action wrapper. */
+:where(input:not([type]), input:is([type="text"],[type="search"],[type="email"],[type="password"],[type="tel"],[type="url"],[type="number"]), textarea, [contenteditable="true"], [contenteditable="plaintext-only"]):not(:disabled):not([aria-disabled="true"]) {
+    cursor: text !important;
+}
+/* Disabled controls must never advertise an available action. */
+:where(
+    a[href], button, summary,
+    [role="button"], [role="link"], [role="menuitem"],
+    [role="menuitemcheckbox"], [role="menuitemradio"],
+    [role="tab"], [role="option"],
+    input:is([type="button"],[type="submit"],[type="reset"],[type="image"],[type="checkbox"],[type="radio"],[type="color"]),
+    select, label[for], label:has(input:is([type="checkbox"],[type="radio"])),
+    .tn-auth-remember, tr[onclick]
+):is(:disabled,[aria-disabled="true"],.cursor-not-allowed),
+:where(
+    a[href], button, summary,
+    [role="button"], [role="link"], [role="menuitem"],
+    [role="menuitemcheckbox"], [role="menuitemradio"],
+    [role="tab"], [role="option"],
+    input:is([type="button"],[type="submit"],[type="reset"],[type="image"],[type="checkbox"],[type="radio"],[type="color"]),
+    select, label[for], label:has(input:is([type="checkbox"],[type="radio"])),
+    .tn-auth-remember, tr[onclick]
+):is(:disabled,[aria-disabled="true"],.cursor-not-allowed) :where(*) {
+    cursor: not-allowed !important;
+}
+:where(label):has(input:is([type="checkbox"],[type="radio"]):disabled) {
+    cursor: not-allowed !important;
+}
+/* Preserve the existing once-submit busy state. */
+form[data-tn-once][aria-busy="true"] button[type="submit"],
+form[data-tn-once][aria-busy="true"] button[type="submit"] :where(*) {
+    cursor: progress !important;
 }
 
 /* TN_FILE_PICKER_V32 — native file controls, all website roles and themes. */
