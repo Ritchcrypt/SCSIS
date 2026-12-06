@@ -518,6 +518,21 @@
 
 
 
+/* Keep validation repaint work local to the municipal authentication forms. */
+body.tn21-auth--municipal .tn21-card {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
+body.tn21-auth--municipal .tn21-card :is(input, textarea, select)[aria-invalid="true"] {
+    border-color: #dc2626 !important;
+    transition: none !important;
+}
+body.tn21-auth--municipal .tn21-card form button[type="submit"]:disabled {
+    transform: none !important;
+    filter: none !important;
+    transition: none !important;
+    cursor: progress !important;
+}
 </style>
 </head>
 
