@@ -11,6 +11,9 @@ let heartbeatInFlight = false;
 let lastHeartbeat = 0;
 async function sendPresenceHeartbeat() {
     if (document.hidden || heartbeatInFlight || Date.now() - lastHeartbeat < 15000) return;
+    const csrfToken = getCsrfToken();
+    // Guest authentication pages have no authenticated presence to update.
+    if (!csrfToken || document.body?.matches('.tn21-auth, .tn-auth-body')) return;
     heartbeatInFlight = true;
     lastHeartbeat = Date.now();
     try {
@@ -19,7 +22,7 @@ async function sendPresenceHeartbeat() {
             headers: {
                 Accept: 'application/json',
                 'Content-Type': 'application/json',
-                'X-CSRF-TOKEN': getCsrfToken(),
+                'X-CSRF-TOKEN': csrfToken,
                 'X-Requested-With': 'XMLHttpRequest',
             },
             credentials: 'same-origin',
