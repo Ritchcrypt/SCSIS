@@ -54,10 +54,10 @@ class SystemBrandingController extends Controller
                 'nullable',
                 'image',
                 'mimes:jpg,jpeg,png,webp',
-                'max:5120',
+                'max:'.SecureUploadedFile::WEBSITE_MAX_KILOBYTES,
                 'dimensions:max_width=4096,max_height=4096',
                 new SecureUploadedFile(
-                    'branding_logo'
+                    'branding_logo', website: true
                 ),
             ],
             'remove_logo' => [
@@ -233,6 +233,9 @@ class SystemBrandingController extends Controller
             && Storage::disk('public')
                 ->exists($logoPath);
 
+        $sidebarUrl = \App\Http\Controllers\SidebarBackgroundController::uploadedUrl($setting);
+        parse_str((string) parse_url($sidebarUrl ?? '', PHP_URL_QUERY), $sidebarQuery);
+
         return [
             'system_name' =>
                 (string) (
@@ -245,6 +248,8 @@ class SystemBrandingController extends Controller
                     ?: 'Dao, Capiz'
                 ),
             'has_logo' => (bool) $hasLogo,
+            'has_auth_background' => \App\Http\Controllers\AuthBackgroundController::uploadedUrl($setting) !== null,
+            'sidebar_background_version' => $sidebarQuery['v'] ?? null,
             'updated_at' =>
                 optional($setting->updated_at)
                     ->toIso8601String(),

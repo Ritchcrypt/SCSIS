@@ -12,6 +12,7 @@ class NotificationAndroidPresentationTest extends TestCase
     {
         foreach ([
             'announcement', 'calamity', 'mobile_emergency',
+            'mobile_emergency_acknowledged', 'mobile_emergency_resolved',
             'emergency', 'incident', 'incident_reported',
             'incident_message', 'incident_update', 'incident_updated',
             'incident_status_update', 'assigned_incident', 'incident_assigned',
@@ -31,8 +32,7 @@ class NotificationAndroidPresentationTest extends TestCase
     public function test_non_code_red_types_never_trigger_code_red_by_critical_field_alone(): void
     {
         foreach ([
-            'mobile_emergency_received', 'mobile_emergency_acknowledged',
-            'mobile_emergency_resolved', 'status_update', 'resolved',
+            'mobile_emergency_received', 'status_update', 'resolved',
             'resident_complaint', 'case_created', 'future_emergency',
         ] as $type) {
             self::assertSame(

@@ -107,14 +107,17 @@ final class SidebarBackgroundController extends Controller
         if ($versioned) { $response->setEtag($version); $response->isNotModified($request); }
         return $response;
     }
-    public function update(Request $request): RedirectResponse
+    public function update(Request $request): RedirectResponse|\Illuminate\Http\JsonResponse
     {
         $this->authorizeEditor($request);
         $request->validate(['sidebar_background'=>['required','image','mimes:jpg,jpeg,png,webp','max:'.SecureUploadedFile::WEBSITE_MAX_KILOBYTES,'dimensions:max_width=4096,max_height=4096',new SecureUploadedFile('sidebar_background', website: true)]]);
         // The field accepts portrait images; use explicit dimension comparison rather than exact aspect ratio.
         $file=$request->file('sidebar_background');
         $size=@getimagesize($file->getRealPath());
-        if (!$size || $size[1] <= $size[0]) return back()->withErrors(['sidebar_background'=>'Choose a vertical (portrait) image.']);
+        if (!$size || $size[1] <= $size[0]) {
+            if ($request->routeIs('api.v1.system-branding.*')) throw \Illuminate\Validation\ValidationException::withMessages(['sidebar_background'=>'Choose a vertical (portrait) image.']);
+            return back()->withErrors(['sidebar_background'=>'Choose a vertical (portrait) image.']);
+        }
         $ext=strtolower((string)$file->extension());
         abort_unless(in_array($ext,['jpg','jpeg','png','webp'],true),422);
         $path=$file->storeAs('sidebar-background',Str::uuid().'.'.$ext,'local');
@@ -122,14 +125,16 @@ final class SidebarBackgroundController extends Controller
         try { $old=$this->replace($path); } catch(Throwable $e) { Storage::disk('local')->delete($path); throw $e; }
         if ($old && $old!==$path) Storage::disk('local')->delete($old);
         $this->recordOperationalActivity('system_branding.sidebar_updated','configuration','Sidebar background updated.',[], $request);
+        if ($request->routeIs('api.v1.system-branding.*')) return response()->json(['message'=>'Sidebar background updated.']);
         return back()->with('success','Sidebar background updated.');
     }
-    public function reset(Request $request): RedirectResponse
+    public function reset(Request $request): RedirectResponse|\Illuminate\Http\JsonResponse
     {
         $this->authorizeEditor($request);
         $old=$this->replace(null);
         if($old)Storage::disk('local')->delete($old);
         $this->recordOperationalActivity('system_branding.sidebar_reset','configuration','Sidebar background reset.',[], $request);
+        if ($request->routeIs('api.v1.system-branding.*')) return response()->json(['message'=>'Default sidebar restored.']);
         return back()->with('success','Default sidebar restored.');
     }
     private function replace(?string $path): ?string

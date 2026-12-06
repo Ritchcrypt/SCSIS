@@ -263,6 +263,13 @@ Route::prefix('v1')
             'update',
         ])->name('api.v1.system-branding.update');
 
+        Route::get('/system-branding/sidebar-background', [\App\Http\Controllers\SidebarBackgroundController::class, 'show'])->name('api.v1.system-branding.sidebar.show');
+        Route::post('/system-branding/sidebar-background', [\App\Http\Controllers\SidebarBackgroundController::class, 'update'])->middleware('throttle:10,1')->name('api.v1.system-branding.sidebar.update');
+        Route::delete('/system-branding/sidebar-background', [\App\Http\Controllers\SidebarBackgroundController::class, 'reset'])->middleware('throttle:10,1')->name('api.v1.system-branding.sidebar.reset');
+        Route::post('/system-branding/auth-background', [\App\Http\Controllers\AuthBackgroundController::class, 'update'])->middleware('throttle:10,1')->name('api.v1.system-branding.auth.update');
+        Route::delete('/system-branding/auth-background', [\App\Http\Controllers\AuthBackgroundController::class, 'reset'])->middleware('throttle:10,1')->name('api.v1.system-branding.auth.reset');
+
+
         /*
         |--------------------------------------------------------------------------
         | Incidents

@@ -316,6 +316,10 @@ class IncidentController extends Controller
             'data' => [
                 'categories' => $categories,
                 'barangays' => $barangays,
+                'description_presets' => (object) (config('website_response_presets.incidents', []) + [
+                    'Missing Person' => 'A missing person report has been submitted. Please assess and coordinate appropriate assistance.',
+                    'Noise Complaint' => 'A noise complaint has been reported at the marked location. Please assess the situation and take appropriate action.',
+                ]),
                 'severity_options' => collect(self::SEVERITY_OPTIONS)
                     ->map(
                         fn (string $label, string $value): array => [
@@ -465,6 +469,8 @@ class IncidentController extends Controller
                 'responder_type' => $officialWorkflow ? 'official' : 'tanod',
                 'agency_reason_presets' => $officialWorkflow && $canEscalate
                     ? (object) \App\Support\WebsiteEscalationAgencies::agencyReasonValues() : (object) [],
+                'escalation_reason_options' => $officialWorkflow && $canEscalate
+                    ? (object) \App\Support\WebsiteEscalationAgencies::reasonOptions() : (object) [],
                 'agencies' => $agencies,
                 'severity_options' => $user->isAdmin() && $canUpdate
                     ? collect(self::SEVERITY_OPTIONS)->map(fn (string $label, string $value): array => ['value' => $value, 'label' => $label])->values()

@@ -83,7 +83,7 @@ final class AuthBackgroundController extends Controller
         abort_unless(Schema::hasColumn('system_settings', 'auth_background_path'), 503, 'Run the authentication-background migration first.');
     }
 
-    public function update(Request $request): RedirectResponse
+    public function update(Request $request): RedirectResponse|\Illuminate\Http\JsonResponse
     {
         $this->authorizeEditor($request);
 
@@ -111,6 +111,7 @@ final class AuthBackgroundController extends Controller
             if (is_string($newPath)) {
                 Storage::disk('local')->delete($newPath);
             }
+            if ($request->routeIs('api.v1.system-branding.*')) abort(500, 'Unable to save this background image.');
             return back()->withErrors(['auth_background' => 'Unable to save this background image.']);
         }
 
@@ -145,11 +146,12 @@ final class AuthBackgroundController extends Controller
             request: $request,
         );
 
+        if ($request->routeIs('api.v1.system-branding.*')) return response()->json(['message' => 'Login and registration background updated.']);
         return redirect()->route('admin.system-branding.edit')
             ->with('success', 'Login and registration background updated.');
     }
 
-    public function reset(Request $request): RedirectResponse
+    public function reset(Request $request): RedirectResponse|\Illuminate\Http\JsonResponse
     {
         $this->authorizeEditor($request);
 
@@ -176,6 +178,7 @@ final class AuthBackgroundController extends Controller
             request: $request,
         );
 
+        if ($request->routeIs('api.v1.system-branding.*')) return response()->json(['message' => 'Default authentication background restored.']);
         return redirect()->route('admin.system-branding.edit')
             ->with('success', 'Default authentication background restored.');
     }

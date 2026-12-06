@@ -30,7 +30,7 @@
     const baseline = storedVisit > 0 ? Math.max(startTime-86400000, storedVisit-5000) : startTime-300000;
     let offset = startTime-Date.now(), context, active=null, busy=false, flushing=false, stopped=false, paused=false;
     let timer, worker, retryAt=0, pollController, permissionBlocked=false;
-    let audioReady=false, unlocking=false;
+    let audioReady=false, unlocking=false, previewAudio=null;
     let bellBusy=false, bellSignature=null, bellDirty=true, bellRetryAt=0;
     let transportRetryAt=0;
     async function refreshBell(){
@@ -115,6 +115,7 @@
     function eligible(item){return sameAccount()&&!paused&&pending.has(item.event)&&!acked().has(item.event)&&!chatMuted(item);}
     async function play(item){
         if(!eligible(item))return false;
+        previewAudio?.pause();
         const session={item,interrupted:false,started:false,background:!foreground(),stop:()=>{}};
         active=session;
         function started(){session.started=true;session.background=!foreground();if(session.background)markBackground(item.event);permissionBlocked=false;audioReady=true;}
@@ -146,6 +147,7 @@
         }catch(error){
             // Network/decode/media errors are not autoplay permission failures.
             permissionBlocked=error?.name==='NotAllowedError';if(permissionBlocked)audioReady=false;
+            console.warn('[TabangNow Audio] playback failed:',error?.name||'Error');
             retryAt=Date.now()+5000;return false;
         }
         finally{if(active===session)active=null;}
@@ -206,8 +208,16 @@
             const data=payload.data||{};
             observe('ordinary',Number(data.latest_notification_id),data.notification);
             observe('emergency',Number(data.latest_emergency_notification_id),data.emergency_notification);
-            // Fallback uses existing notification events only when the transport queue is unavailable.
-            const events=Array.isArray(data.audio_delivery_events)?data.audio_delivery_events:Array.isArray(data.audio_events)?data.audio_events.filter(x=>x.tier!=='silent').map(x=>({...x,subject_id:x.id,issued_at_ms:Number(x.issued_at_ms)})):null;
+            // A populated or empty transport queue can still be missing a current event.
+            // Merge by immutable event key; canonical classification wins for current rows.
+            const queue=Array.isArray(data.audio_delivery_events)?data.audio_delivery_events:null;
+            const current=Array.isArray(data.audio_events)?data.audio_events:null;
+            const merged=new Map((queue||[]).map(x=>[x.event,x]));
+            for(const x of current||[]){
+                if(x.tier==='silent')merged.delete(x.event);
+                else merged.set(x.event,{...x,subject_id:x.id,issued_at_ms:Number(x.issued_at_ms)});
+            }
+            const events=queue||current?[...merged.values()]:null;
             const signature=JSON.stringify([data.latest_notification_id,data.latest_emergency_notification_id,data.notification?.message,data.emergency_notification?.message,events?.map(x=>x.event)]);
             if(signature!==bellSignature){bellSignature=signature;bellDirty=true;}
             consumeEvents(events);
@@ -253,6 +263,23 @@
     // Chat can auto-mark a visible message read before the pulse; read state must not cancel sound.
     window.addEventListener('tabangnow:chat-read',e=>{if(String(e.detail?.user)===userId)wake();});
     window.addEventListener('tabangnow:chat-sound-preference',e=>{if(String(e.detail?.user)===userId&&e.detail.muted){for(const [id,item] of pending)if(item.channel==='chat')remember(id);if(active?.item.channel==='chat')stopActive();}});
+    document.addEventListener('click',async e=>{
+        const button=e.target?.closest?.('[data-tn-audio-preview]');
+        if(!button||!sameAccount()||button.disabled||previewAudio)return;
+        if(active||flushing){button.title='An alert is already playing';return;}
+        button.disabled=true;
+        const preview=new Audio(`/notification-audio/${assets.critical}`);
+        previewAudio=preview;preview.volume=1;
+        try{
+            await preview.play();
+            button.title='Code Red preview playing';
+            console.info('[TabangNow Audio] local preview started');
+            await new Promise(resolve=>setTimeout(resolve,4000));
+        }catch(error){
+            button.title='Sound blocked or unavailable';
+            console.warn('[TabangNow Audio] preview failed:',error?.name||'Error');
+        }finally{preview.pause();previewAudio=null;button.disabled=false;}
+    });
     document.addEventListener('toggle',e=>{if(e.target?.matches?.('.tn-notification-menu')&&e.target.open){bellDirty=true;void refreshBell();enterWebsite();}} ,true);
     window.addEventListener('storage',e=>{if(e.key===ackKey){const done=acked();for(const [id] of pending)if(done.has(id))pending.delete(id);if(active&&done.has(active.item.event))stopActive();}});
     for(const event of ['pointerdown','pointerup','keydown','touchend'])document.addEventListener(event,unlockAudio,{capture:true,passive:true});

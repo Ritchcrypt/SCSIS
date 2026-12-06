@@ -93,11 +93,36 @@ class MobileDecemberNotificationAudioTest extends TestCase
         $this->assertSame($chat->web_audio_event, $events[$chat->id]['audio_event']);
         $this->assertSame('low', $events[$chat->id]['alert_tier']);
         $this->assertGreaterThan(0, $response->json('data.audio_server_time_ms'));
+        // A website read must not erase a new ordinary phone delivery. Legacy clients retain the unread contract.
+        $readChat = $make($recipient, 'staff_chat', $actor, 0, true);
+        $independent = collect($this->getJson('/api/v1/notifications/pulse?audio=1&independent_read=1')
+            ->assertOk()->json('data.mobile_audio_events'))->keyBy('notification_id');
+        $this->assertCount(3, $independent);
+        $this->assertSame($read->web_audio_event, $independent[$read->id]['audio_event']);
+        $this->assertFalse($independent->has($readChat->id));
+        $this->assertTrue($independent->has($message->id));
+        $this->assertTrue($independent->has($chat->id));
         $legacy = collect($this->getJson('/api/v1/notifications')->assertOk()->json('data.notifications'));
         $this->assertFalse($legacy->contains('id', $read->id));
         $history = collect($this->getJson('/api/v1/notifications?history=1')->assertOk()->json('data.notifications'));
         $this->assertTrue($history->contains(fn ($item) => $item['id'] === $read->id && $item['is_read'] === true));
         $this->assertTrue($history->contains(fn ($item) => $item['id'] === $chat->id && $item['is_read'] === false));
+    }
+
+
+    public function test_deferred_recipient_audio_survives_remote_read_but_not_replacement_or_sender_receipt(): void
+    {
+        $actor = User::factory()->create(['role'=>'admin','is_active'=>true,'status'=>true]);
+        $recipient = User::factory()->create(['role'=>'official','is_active'=>true,'status'=>true]);
+        $notification = new UserNotification();
+        $notification->forceFill(['user_id'=>$recipient->id,'type'=>'incident_message','web_audio_actor_id'=>$actor->id,'web_audio_event'=>'same-event','is_read'=>true]);
+        $this->assertTrue(\App\Observers\UserNotificationPushObserver::shouldDeliver($notification, 'same-event'));
+        $this->assertFalse(\App\Observers\UserNotificationPushObserver::shouldDeliver($notification, 'replaced-event'));
+        $notification->type = 'staff_chat';
+        $this->assertFalse(\App\Observers\UserNotificationPushObserver::shouldDeliver($notification, 'same-event'));
+        $notification->type = 'incident_message';
+        $notification->web_audio_actor_id = $recipient->id;
+        $this->assertFalse(\App\Observers\UserNotificationPushObserver::shouldDeliver($notification, 'same-event'));
     }
 
 }

@@ -55,8 +55,9 @@ class UserNotificationPushObserver implements ShouldHandleEventsAfterCommit
         }
 
         $notificationId = (int) $notification->id;
+        $audioEvent = (string) $notification->web_audio_event;
 
-        app()->terminating(function () use ($notificationId): void {
+        app()->terminating(function () use ($notificationId, $audioEvent): void {
             try {
                 $notification = UserNotification::query()->find($notificationId);
 
@@ -64,12 +65,9 @@ class UserNotificationPushObserver implements ShouldHandleEventsAfterCommit
                     return;
                 }
 
-                /*
-                 * Re-check the final persisted state. If another operation
-                 * marked the notification read before request termination,
-                 * do not surface a stale push.
-                 */
-                if ((bool) $notification->is_read) {
+                // Do not let a shared browser read suppress a phone's first
+                // audible delivery. Replaced events must not be re-sent.
+                if (! self::shouldDeliver($notification, $audioEvent)) {
                     return;
                 }
 
@@ -82,4 +80,17 @@ class UserNotificationPushObserver implements ShouldHandleEventsAfterCommit
             }
         });
     }
+
+    public static function shouldDeliver(UserNotification $notification, string $audioEvent): bool
+    {
+        if ($audioEvent !== '' && (string) $notification->web_audio_event !== $audioEvent) {
+            return false;
+        }
+        if (! $notification->is_read) {
+            return true;
+        }
+        return $audioEvent !== '' && $notification->type !== 'staff_chat'
+            && in_array(app(FirebasePushService::class)->resolveDeliveryTier($notification), ['critical', 'moderate', 'low'], true);
+    }
+
 }

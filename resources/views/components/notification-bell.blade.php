@@ -69,6 +69,9 @@
             </div>
 
             <div class="flex items-center gap-2">
+                <button type="button" class="tn-bell-action" data-tn-audio-preview title="Test Code Red sound" aria-label="Test Code Red sound">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5zM15 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/></svg>
+                </button>
                 <form method="POST" action="{{ route('notifications.read-all') }}" class="m-0">
                     @csrf
                     <button type="submit" class="tn-bell-action" title="Mark all as read" aria-label="Mark all as read" @disabled($unreadNotificationCount === 0)>

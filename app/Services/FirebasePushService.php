@@ -198,6 +198,7 @@ class FirebasePushService
         // emergency categories or modify the existing sound files/channels.
         $codeRedTypes = [
             'announcement', 'calamity', 'mobile_emergency',
+            'mobile_emergency_acknowledged', 'mobile_emergency_resolved',
             'emergency', 'incident', 'incident_reported',
             'incident_message', 'incident_update', 'incident_updated',
             'incident_status_update', 'assigned_incident', 'incident_assigned',
@@ -256,12 +257,14 @@ class FirebasePushService
 
         // Shared Android Code Red policy. Actionable events in these modules
         // must ring even when an incident/announcement has routine priority.
-        // Do NOT mark receipts, acknowledgements or generic resolved events
-        // as emergencies: those retain their established Moderate/Low tiers.
+        // Own receipts remain silent; SOS acknowledgement/resolution recipient
+        // notifications use Code Red per current operational policy.
         if (in_array($type, [
             'announcement',
             'calamity',
             'mobile_emergency',
+            'mobile_emergency_acknowledged',
+            'mobile_emergency_resolved',
             'emergency',
             'incident',
             'incident_reported',
@@ -336,7 +339,6 @@ class FirebasePushService
             'tanod_alert',
             'community_problem',
             'account_deactivated',
-            'mobile_emergency_acknowledged',
         ], true)) {
             return 'moderate';
         }
@@ -348,7 +350,6 @@ class FirebasePushService
             'status_update',
             'resolved',
             'mobile_emergency_received',
-            'mobile_emergency_resolved',
             'resident_complaint_update',
             'resident_complaint_status_update',
             'resident_complaint_proof',

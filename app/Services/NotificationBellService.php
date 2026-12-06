@@ -79,7 +79,7 @@ class NotificationBellService
     }
 
     /** Authenticated mobile polling fallback. Same event key and tier as FCM. */
-    public function mobileAudioEvents(User $user): array
+    public function mobileAudioEvents(User $user, bool $independentRead = false): array
     {
         if (! Schema::hasTable('notifications')
             || ! Schema::hasColumn('notifications', 'web_audio_event')
@@ -90,7 +90,11 @@ class NotificationBellService
         $push = app(FirebasePushService::class);
         return UserNotification::query()
             ->where('user_id', (int) $user->id)
-            ->where('is_read', false)
+            // A website read is not proof that a phone played an ordinary alert.
+            // Keep chat read-sensitive: opening a conversation acknowledges its messages.
+            ->when($independentRead, fn ($q) => $q->where(fn ($q) => $q
+                ->where('is_read', false)->orWhere('type', '<>', 'staff_chat')),
+                fn ($q) => $q->where('is_read', false))
             ->whereNotNull('web_audio_event')
             ->where('web_audio_event', '<>', '')
             ->where('web_audio_event_at', '>=', now()->subMinutes(5))

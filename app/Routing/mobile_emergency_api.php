@@ -56,6 +56,9 @@ Route::prefix('v1')->group(function (): void {
             'show',
         ])->name('api.v1.emergency-alerts.show');
 
+        Route::get('/emergency-alerts/{emergencyAlert}/reporter-photo', [\App\Http\Controllers\MobileEmergencyAlertController::class, 'reporterPhoto'])
+            ->whereNumber('emergencyAlert')->middleware('throttle:180,1')->name('api.v1.emergency-alerts.reporter-photo');
+
         Route::get('/emergency-alerts/{emergencyAlert}/live-location', [DistressLiveResponderController::class, 'show'])
             ->whereNumber('emergencyAlert')->middleware('throttle:120,1');
         Route::post('/emergency-alerts/{emergencyAlert}/live-location', [DistressLiveResponderController::class, 'update'])

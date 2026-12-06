@@ -49,7 +49,7 @@ class NotificationCenterController extends Controller
         $data = $notificationBell->pulseForUser($user);
         if ($request->boolean('audio')) {
             $data['audio_server_time_ms'] = now()->getTimestampMs();
-            $data['mobile_audio_events'] = $notificationBell->mobileAudioEvents($user);
+            $data['mobile_audio_events'] = $notificationBell->mobileAudioEvents($user, $request->boolean('independent_read'));
         }
 
         return response()

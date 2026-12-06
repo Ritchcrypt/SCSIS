@@ -47,7 +47,8 @@ class EmergencySosController extends Controller
             'request_id' => ['required', 'string', 'max:120'],
             'installation_id' => ['required', 'string', 'max:120'],
             'emergency_token' => ['nullable', 'string', 'max:255'],
-            'emergency_details' => ['required', 'string', 'min:3', 'max:1000'],
+            'name' => ['nullable', 'string', 'min:2', 'max:120'],
+            'emergency_details' => ['required_without:emergency_type', 'nullable', 'string', 'min:3', 'max:1000'],
             'contact_number' => [
                 'required',
                 'string',
@@ -74,7 +75,8 @@ class EmergencySosController extends Controller
         if (isset($validated['emergency_type'])) {
             $label = WebsiteEmergencyTypes::options()[$validated['emergency_type']] ?? null;
             if ($label !== null) {
-                $validated['emergency_details'] = Str::limit($label."\n".$validated['emergency_details'], 1000, '');
+                $details = trim((string) ($validated['emergency_details'] ?? ''));
+                $validated['emergency_details'] = Str::limit($details === '' ? $label : $label."\n".$details, 1000, '');
             }
         }
         $capturedAt = null;
@@ -140,6 +142,19 @@ class EmergencySosController extends Controller
             $installationId,
             $validated['emergency_token'] ?? null
         );
+        // A valid mobile bearer identifies the current account, even if this
+        // installation was previously enrolled by another household member.
+        $authenticated = $request->bearerToken() ? auth('sanctum')->user() : null;
+        $authenticated = $authenticated instanceof User
+            && $authenticated->isActive()
+            && $authenticated->currentAccessToken() instanceof \Laravel\Sanctum\PersonalAccessToken
+            && $authenticated->tokenCan('mobile') ? $authenticated : null;
+        if ($request->bearerToken() && (! $authenticated || (int) $device?->user_id !== (int) $authenticated->id)) {
+            $device = null;
+        }
+        $reporterId = $authenticated?->id ?? $device?->user_id;
+        $reporterName = $authenticated?->name ?? trim((string) ($validated['name'] ?? ''));
+
 
         $recentDuplicate = MobileEmergencyAlert::query()
             ->where('installation_id', $installationId)
@@ -165,13 +180,16 @@ class EmergencySosController extends Controller
             $requestId,
             $installationId,
             $device,
+            $reporterId,
+            $reporterName,
             $capturedAt,
             $reportedAddress
         ): MobileEmergencyAlert {
             $alert = MobileEmergencyAlert::query()->create([
                 'alert_code' => 'TMP-'.Str::random(20),
                 'device_id' => $device?->id,
-                'user_id' => $device?->user_id,
+                'user_id' => $reporterId,
+                'reporter_name' => $reporterName !== '' ? $reporterName : null,
                 'installation_id' => $installationId,
                 'request_id' => $requestId,
                 'status' => 'active',
@@ -208,7 +226,7 @@ class EmergencySosController extends Controller
                 ->whereIn('role', ['admin', 'official', 'dao'])
                 ->pluck('id');
 
-            $identity = $alert->user?->name ?: 'a mobile user';
+            $identity = $alert->display_name;
             $summary = Str::limit($alert->emergency_details, 120);
 
             foreach ($recipientIds as $recipientId) {

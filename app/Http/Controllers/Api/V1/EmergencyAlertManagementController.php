@@ -106,12 +106,14 @@ class EmergencyAlertManagementController extends Controller
         $this->authorizeResponder($request);
 
         $emergencyAlert->load([
-            'user:id,name,email,role,contact_number,address',
+            'user:id,name,email,role,contact_number,address,profile_photo_path',
             'acknowledgedBy:id,name',
             'resolvedBy:id,name',
         ]);
 
-        return response()->json(['data' => $this->payload($emergencyAlert)]);
+        $data = $this->payload($emergencyAlert);
+        $data['has_reporter_photo'] = filled($emergencyAlert->user?->profile_photo_path);
+        return response()->json(['data' => $data])->header('Cache-Control', 'private, no-store');
     }
 
     public function acknowledge(Request $request, MobileEmergencyAlert $emergencyAlert): JsonResponse
@@ -136,7 +138,7 @@ class EmergencyAlertManagementController extends Controller
 
         return response()->json([
             'message' => 'Distress signal acknowledged.',
-            'data' => $this->payload($this->freshAlert($emergencyAlert)),
+            'data' => $this->responderPayload($this->freshAlert($emergencyAlert)),
         ]);
     }
 
@@ -149,6 +151,10 @@ class EmergencyAlertManagementController extends Controller
                 ->lockForUpdate()
                 ->findOrFail($emergencyAlert->id);
 
+            if ($locked->status === 'resolved') {
+                return;
+            }
+
             $locked->forceFill([
                 'status' => 'resolved',
                 'acknowledged_by' => $locked->acknowledged_by ?: $user->id,
@@ -160,7 +166,7 @@ class EmergencyAlertManagementController extends Controller
 
         return response()->json([
             'message' => 'Distress signal resolved.',
-            'data' => $this->payload($this->freshAlert($emergencyAlert)),
+            'data' => $this->responderPayload($this->freshAlert($emergencyAlert)),
         ]);
     }
 
@@ -243,10 +249,17 @@ class EmergencyAlertManagementController extends Controller
     private function freshAlert(MobileEmergencyAlert $alert): MobileEmergencyAlert
     {
         return $alert->fresh([
-            'user:id,name,email,role,contact_number,address',
+            'user:id,name,email,role,contact_number,address,profile_photo_path',
             'acknowledgedBy:id,name',
             'resolvedBy:id,name',
         ]);
+    }
+
+    private function responderPayload(MobileEmergencyAlert $alert): array
+    {
+        $data = $this->payload($alert);
+        $data['has_reporter_photo'] = filled($alert->user?->profile_photo_path);
+        return $data;
     }
 
     private function payload(MobileEmergencyAlert $alert): array

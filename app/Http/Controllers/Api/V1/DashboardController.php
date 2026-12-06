@@ -83,6 +83,11 @@ class DashboardController extends Controller
     private function adminDashboard(): array
     {
         $activeStatusNames = [
+            'reported',
+            'acknowledged',
+            'pending',
+            'submitted',
+            'verified',
             'active',
             'dispatched',
             'responding',
