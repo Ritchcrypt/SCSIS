@@ -76,6 +76,10 @@ class PublicDownloadController extends Controller
             );
         }
 
+        // Large verified APKs can take longer than the default 30 seconds to send.
+        // Extend the limit only for this download, after the checksum gate passes.
+        set_time_limit(600);
+
         return response()->download(
             $apkPath,
             'TabangNow.apk',
