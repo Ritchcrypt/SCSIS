@@ -60,7 +60,9 @@
                     <p id="lr-no-range" class="lr-muted" hidden>No matching ranges.</p></div></div>
                 </details>
             </div>
-            <div><label for="lr-search">Search records</label><input type="search" id="lr-search" name="q" value="{{ $q }}" maxlength="120"></div>
+            <div><label for="lr-search-field">Search field</label><select id="lr-search-field" name="search_field" style="margin-bottom:6px">
+                @foreach($searchFields + ['severity'=>'Severity'] as $key=>$label)<option value="{{ $key }}" @selected($searchField===$key) @if($key==='severity'&&!$showSeverity) hidden disabled @endif>{{ $key==='name' && $showSeverity ? 'Record / details' : $label }}</option>@endforeach
+            </select><label for="lr-search" class="sr-only">Search records</label><input type="search" id="lr-search" name="q" value="{{ $q }}" maxlength="120" placeholder="Search records"></div>
             <div class="lr-actions"><button type="submit" class="lr-btn lr-primary">Apply</button><a class="lr-btn" href="{{ route($reportPrefix.'.reports.index') }}">Reset</a></div>
         </div>
         <div class="lr-dates" id="lr-dates" @if($period!=='custom') hidden @endif>
@@ -74,21 +76,21 @@
         <div class="lr-header">
             <div><h2 class="text-lg font-bold">{{ number_format($records->count()) }} matching records</h2><p class="lr-muted" id="lr-selected-count" aria-live="polite">{{ $records->isEmpty() ? 'No records to export' : ($records->count()>500 ? 'Select up to 500 records' : 'Export: all matching records') }}</p></div>
             <div class="lr-actions">
-                <button class="lr-btn" type="submit" name="mode" value="preview" formtarget="_blank" data-export-action @disabled($records->isEmpty()||$records->count()>500)>Preview PDF</button>
-                <button class="lr-btn lr-primary" type="submit" name="mode" value="download" data-export-action @disabled($records->isEmpty()||$records->count()>500)>Download PDF</button>
+                <button class="lr-btn" type="submit" name="mode" value="preview" formtarget="_blank" data-export-action @disabled($records->isEmpty()||$records->count()>500)>Preview</button>
+                <button class="lr-btn lr-primary" type="submit" name="mode" value="download" data-export-action @disabled($records->isEmpty()||$records->count()>500)>Download</button>
             </div>
         </div>
         @if($records->count()>500)<p class="lr-muted">Select up to 500 records, or narrow your filters to download all.</p>@endif
         <div class="lr-table-wrap" tabindex="0" role="region" aria-label="Matching report records">
             <table class="lr-table"><thead><tr>
-                <th><input type="checkbox" id="lr-select-all" aria-label="Select all records" @disabled($records->isEmpty()||$records->count()>500)></th><th>Category</th><th>Record / details</th><th>Severity</th><th>Barangay / location</th><th>Status</th><th>Date &amp; time</th>
+                <th><input type="checkbox" id="lr-select-all" aria-label="Select all records" @disabled($records->isEmpty()||$records->count()>500)></th><th>Category</th><th>{{ $showSeverity ? 'Record / details' : 'Name' }}</th>@if($showSeverity)<th>Severity</th>@endif<th>Barangay / location</th><th>Status</th><th>Date &amp; time</th>
             </tr></thead><tbody>
                 @forelse($records as $record)
-                    <tr><td><input type="checkbox" name="selected[]" value="{{ $record['record_key'] }}" aria-label="Select {{ $record['title'] }}" data-report-row></td>
-                        <td>{{ $record['category'] }}</td><td><strong>{{ $record['title'] }}</strong><div class="lr-muted">{{ $record['type'] }}</div></td><td>{{ $record['severity'] }}</td><td>{{ $record['barangay'] }}</td><td>{{ $record['status'] }}</td><td>{{ $record['datetime'] }}</td>
+                    <tr><td><input type="checkbox" name="selected[]" value="{{ $record['record_key'] }}" aria-label="Select {{ $record['record_label'] }}" data-report-row></td>
+                        <td>{{ $record['category'] }}</td><td><strong>{{ $record['record_label'] }}</strong>@if(!str_starts_with($record['record_key'],'incident:') && !str_starts_with($record['record_key'],'distress:') && $record['title'] !== $record['name'])<div class="lr-muted">{{ $record['title'] }}</div>@endif</td>@if($showSeverity)<td>{{ $record['has_severity'] ? $record['severity'] : '' }}</td>@endif<td>{{ $record['display_location'] }}</td><td>{{ $record['status'] }}</td><td>{{ $record['datetime'] }}</td>
                     </tr>
                 @empty
-                    <tr><td colspan="7" style="text-align:center;padding:34px">No existing records match these filters.</td></tr>
+                    <tr><td colspan="{{ $showSeverity ? 7 : 6 }}" style="text-align:center;padding:34px">No existing records match these filters.</td></tr>
                 @endforelse
             </tbody></table>
         </div>
@@ -99,7 +101,7 @@
  const root=document.getElementById('tn-live-reports');if(!root||root.dataset.ready)return;root.dataset.ready='1';
  const el=id=>root.querySelector('#'+id),details=el('lr-categories'), search=el('lr-category-search'), options=[...details.querySelectorAll('[data-category-option]')];
  const categoryChecks=options.map(o=>o.querySelector('input'));
- function categories(){const checked=categoryChecks.filter(c=>c.checked);el('lr-category-summary').textContent=checked.length===0?'All records':checked.length===1?checked[0].parentElement.querySelector('span').textContent:checked.length+' categories';}
+ function categories(){const checked=categoryChecks.filter(c=>c.checked);el('lr-category-summary').textContent=checked.length===0?'All records':checked.length===1?checked[0].parentElement.querySelector('span').textContent:checked.length+' categories';const field=el('lr-search-field'),severity=field.querySelector('option[value=severity]');const hasIncidents=checked.length===0||checked.some(c=>['incidents','active','critical','resolved'].includes(c.value));if(!hasIncidents&&field.value==='severity')field.value='all';severity.hidden=!hasIncidents;severity.disabled=!hasIncidents;}
  search.addEventListener('input',()=>{const q=search.value.trim().toLowerCase();let n=0;options.forEach(o=>{o.hidden=!o.textContent.toLowerCase().includes(q);if(!o.hidden)n++;});el('lr-no-category').hidden=n!==0;});
  categoryChecks.forEach(c=>c.addEventListener('change',categories));el('lr-clear-categories').addEventListener('click',()=>{categoryChecks.forEach(c=>c.checked=false);categories();});
  details.addEventListener('toggle',()=>{if(details.open)search.focus({preventScroll:true});});root.addEventListener('click',e=>{if(details.open&&!details.contains(e.target))details.open=false;});details.addEventListener('keydown',e=>{if(e.key==='Escape'){details.open=false;details.querySelector('summary').focus();}});

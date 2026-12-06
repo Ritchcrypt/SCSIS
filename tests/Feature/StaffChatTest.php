@@ -41,6 +41,22 @@ final class StaffChatTest extends TestCase
             $table->string('profile_photo_path')->nullable();
             $table->timestamps();
         });
+        // Mirror the current production notification schema on this private SQLite connection.
+        // The original enum migration is MySQL-specific after notification types were expanded.
+        Schema::create('notifications', function (Blueprint $table): void {
+            $table->id();
+            $table->foreignId('user_id')->constrained('users')->cascadeOnDelete();
+            $table->string('type', 50)->default('announcement');
+            $table->unsignedBigInteger('source_id')->nullable();
+            $table->string('title', 150);
+            $table->text('message');
+            $table->boolean('is_read')->default(false);
+            $table->timestamp('read_at')->nullable();
+            $table->unsignedBigInteger('acknowledged_by')->nullable()->index();
+            $table->timestamp('acknowledged_at')->nullable();
+            $table->timestamps();
+        });
+        (require database_path('migrations/2026_12_02_170000_add_website_notification_audio_events.php'))->up();
         (require database_path('migrations/2026_12_01_210000_create_staff_chat_messages_table.php'))->up();
         (require database_path('migrations/2026_12_01_223000_add_client_token_to_staff_chat_messages.php'))->up();
         (require database_path('migrations/2026_12_02_190000_create_staff_chat_history_preferences.php'))->up();
@@ -106,6 +122,10 @@ final class StaffChatTest extends TestCase
         $id = $response->json('messages.0.id');
         $this->postJson(route('staff-chat.read', $this->otherDeru->id), ['first_id' => $id, 'last_id' => $id])->assertOk()->assertJsonPath('updated', 0);
         $this->postJson(route('staff-chat.read', $this->deru->id), ['first_id' => $id, 'last_id' => $id])->assertOk()->assertJsonPath('updated', 1);
+        $this->assertDatabaseHas('notifications', [
+            'user_id' => $this->official->id, 'type' => 'staff_chat',
+            'source_id' => $id, 'is_read' => true,
+        ]);
         $this->getJson(route('staff-chat.contacts'))->assertJsonPath('unread', 0);
         $this->postJson(route('staff-chat.send', $this->deru->id), ['body' => 'Received'])->assertCreated();
         $this->actingAs($this->deru)->getJson(route('staff-chat.messages', $this->official->id))->assertOk()->assertJsonCount(2, 'messages')->assertJsonPath('messages.0.read', true)->assertJsonPath('messages.1.body', 'Received');
@@ -190,6 +210,13 @@ final class StaffChatTest extends TestCase
         $this->postJson(route('staff-chat.send',$this->otherDeru->id),$payload)->assertConflict();
         $this->postJson(route('staff-chat.send',$this->official->id),['body'=>'Changed','client_token'=>$token])->assertConflict();
         $this->assertSame(1,DB::table('staff_chat_messages')->count());
+        $messageId = DB::table('staff_chat_messages')->value('id');
+        $this->assertSame(1, DB::table('notifications')->where('type', 'staff_chat')->count());
+        $this->assertDatabaseHas('notifications', [
+            'user_id' => $this->official->id, 'type' => 'staff_chat',
+            'source_id' => $messageId, 'is_read' => false,
+        ]);
+        $this->assertDatabaseMissing('notifications', ['user_id' => $this->deru->id, 'type' => 'staff_chat']);
         $this->actingAs($this->official)->getJson(route('staff-chat.messages',$this->deru->id))->assertJsonPath('messages.0.client_token',null);
         $this->getJson(route('staff-chat.contacts'))->assertJsonPath('unread',1);
     }

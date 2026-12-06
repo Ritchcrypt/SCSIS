@@ -7,6 +7,7 @@ use App\Models\Employee;
 use App\Models\Incident;
 use App\Models\MobileEmergencyAlert;
 use App\Models\ResidentComplaint;
+use App\Models\Status;
 use App\Support\SafeDatabaseIdentifier;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
@@ -55,6 +56,17 @@ class ReportController extends Controller
         'duty' => 'Officials On Duty',
     ];
 
+    private const LIVE_SEARCH_FIELDS = [
+        'all'=>'All fields', 'category'=>'Category', 'name'=>'Name', 'details'=>'Record / details',
+        'severity'=>'Severity', 'location'=>'Barangay / location', 'status'=>'Status', 'datetime'=>'Date & time',
+    ];
+
+    public function apiLiveReportData(Request $request): array
+    {
+        Gate::authorize('viewWebsiteReports');
+        return $this->liveWebsiteReportData($request);
+    }
+
     public function index(Request $request): View
     {
         Gate::authorize('viewWebsiteReports');
@@ -74,6 +86,7 @@ class ReportController extends Controller
             'categories' => ['sometimes', 'array', 'max:7'],
             'categories.*' => ['string', 'distinct', \Illuminate\Validation\Rule::in(array_keys(self::LIVE_CATEGORIES))],
             'q' => ['nullable', 'string', 'max:120'],
+            'search_field' => ['nullable', \Illuminate\Validation\Rule::in(array_keys(self::LIVE_SEARCH_FIELDS))],
             'metric' => ['nullable', 'string', 'max:30'],
             'date_from' => ['nullable', 'string', 'max:10'],
             'date_to' => ['nullable', 'string', 'max:10'],
@@ -104,18 +117,22 @@ class ReportController extends Controller
             }
         }
         if ($want('distress') && Schema::hasTable('mobile_emergency_alerts')) {
-            $sosRows = $this->distressMetricRecords($start, $end);
-            $ids = array_map(fn($row)=>(int) substr($row['record_key'], strlen('distress:')), $sosRows);
-            $alerts = MobileEmergencyAlert::query()->whereIn('id', $ids)->get(['id','emergency_details','reporter_name'])->keyBy('id');
-            foreach ($sosRows as $row) {
-                $alert = $alerts->get((int) substr($row['record_key'], strlen('distress:')));
-                if (!$alert) continue;
-                $row['preview_description'] = $alert->emergency_details ?: '—';
-                if (trim((string) $alert->reporter_name) !== '') {
-                    $row['preview_reporter'] = $alert->reporter_name;
-                    $row['title'] = $row['preview_reference'].' - '.$alert->reporter_name;
-                }
-                $rows->push($row);
+            // The same reliable trigger/creation time used by the SOS list, including legacy overwritten timestamps.
+            $date = '(CASE WHEN triggered_at IS NOT NULL AND (acknowledged_at IS NULL OR triggered_at <= acknowledged_at) AND (resolved_at IS NULL OR triggered_at <= resolved_at) THEN triggered_at WHEN created_at IS NOT NULL AND (acknowledged_at IS NULL OR created_at <= acknowledged_at) AND (resolved_at IS NULL OR created_at <= resolved_at) THEN created_at ELSE NULL END)';
+            $alerts = MobileEmergencyAlert::query()->with('user:id,name')->whereRaw("$date BETWEEN ? AND ?", [$start, $end])->get();
+            foreach ($alerts as $alert) {
+                $address = trim((string) ($alert->reported_location_address ?? ''));
+                $location = $address !== '' ? $address : ($alert->latitude !== null && $alert->longitude !== null ? 'Location pinned' : 'Location unavailable');
+                $name = $alert->display_name;
+                $status = ucfirst((string) $alert->status);
+                $rows->push([
+                    'record_key'=>'distress:'.$alert->id, 'category'=>'SOS / Distress Signal',
+                    'title'=>$name, 'name'=>$name, 'type'=>'', 'severity'=>null,
+                    'barangay'=>$location, 'status'=>$status, 'datetime'=>$this->formatDateTime($alert->website_reported_at),
+                    'preview_reference'=>'SOS-'.$alert->id, 'preview_reporter'=>$name,
+                    'preview_description'=>$alert->emergency_details ?: '—', 'preview_location'=>$location,
+                    'preview_updated_at'=>$this->formatDateTime($alert->updated_at),
+                ]);
             }
         }
         if ($want('feedback') && Schema::hasTable('resident_complaints')) {
@@ -160,11 +177,54 @@ class ReportController extends Controller
                 if (isset($row[$key])) $row[$key] = \App\Support\WebsiteLocationLabel::display($row[$key]);
             }
             unset($row['preview_coordinates']);
+            $row['name'] = $row['name'] ?? $row['preview_reporter'] ?? 'Not identified';
+            $row['status'] = Status::displayName($row['status']);
+            $row['has_severity'] = str_starts_with($row['record_key'], 'incident:');
+            if ($row['has_severity']) {
+                $selectedType = trim((string) $row['incident_title']);
+                $row['title'] = strcasecmp($selectedType, 'Other') === 0 ? '' : $selectedType;
+                $row['incident_title'] = $row['title'];
+                // The live report has one incident label, not a second category.
+                $row['type'] = '';
+                $row['preview_category'] = '';
+            }
+            $row['record_label'] = $row['has_severity'] ? $row['title'] : $row['name'];
+            $base = $row['barangay'] ?? '—';
+            $extra = $row['preview_location'] ?? '';
+            $row['display_location'] = $extra !== '' && $extra !== '—' && $extra !== $base ? $base.' · '.$extra : $base;
             return $row;
         });
         $q = trim($filters['q'] ?? '');
+        $searchField = $filters['search_field'] ?? 'all';
+        $showSeverity = !$categories || (bool) array_intersect($categories, ['incidents','active','critical','resolved']);
+        $searchFields = array_diff_key(self::LIVE_SEARCH_FIELDS, ['details'=>true]);
+        if (!$showSeverity) unset($searchFields['severity']);
         if ($q !== '') {
-            $rows = $rows->filter(fn ($row) => mb_stripos(implode(' ', array_map(fn ($v) => is_scalar($v) ? (string) $v : '', $row)), $q) !== false);
+            if (!isset($filters['search_field'])) {
+                $rows = $rows->filter(fn ($row) => mb_stripos(implode(' ', array_map(fn ($v) => is_scalar($v) ? (string) $v : '', $row)), $q) !== false);
+            } else $rows = $rows->filter(function (array $row) use ($q, $searchField): bool {
+                $fields = [
+                    'category'=>['category'],
+                    'name'=>['name','record_label'],
+                    'details'=>['title','type','preview_reference','preview_description'],
+                    'severity'=>['severity'],
+                    'location'=>['display_location'],
+                    'status'=>['status'],
+                    'datetime'=>['datetime'],
+                ];
+                $keys = $searchField === 'all' ? array_merge(...array_values(array_diff_key($fields, ['details'=>true]))) : $fields[$searchField];
+                if ($searchField === 'all' && !str_starts_with($row['record_key'], 'distress:')) $keys[] = 'title';
+                if ($searchField === 'all' && $row['has_severity']) $keys[] = 'preview_reference';
+                if (!$row['has_severity']) $keys = array_diff($keys, ['severity']);
+                foreach ($keys as $key) {
+                    if (isset($row[$key]) && is_scalar($row[$key]) && mb_stripos((string) $row[$key], $q) !== false) return true;
+                }
+                if (in_array($searchField, ['all','datetime'], true) && !empty($row['datetime']) && $row['datetime'] !== '—') {
+                    try { return mb_stripos(Carbon::parse($row['datetime'])->format('Y-m-d H:i:s'), $q) !== false; }
+                    catch (\Throwable) { return false; }
+                }
+                return false;
+            });
         }
         $rows = $rows->unique('record_key')->sortByDesc(function ($row) {
             try { return Carbon::parse($row['datetime'])->timestamp; } catch (\Throwable) { return 0; }
@@ -172,10 +232,10 @@ class ReportController extends Controller
         $navigation = ['period'=>$period];
         if ($custom) $navigation += ['date_from'=>$start->toDateString(), 'date_to'=>$end->toDateString()];
         if ($categories) $navigation['categories'] = $categories;
-        if ($q !== '') $navigation['q'] = $q;
+        if ($q !== '') { $navigation['q'] = $q; if (isset($filters['search_field'])) $navigation['search_field'] = $searchField; }
         return [
             'period'=>$period, 'periodLabel'=>$label, 'dateFrom'=>$start->toDateString(), 'dateTo'=>$end->toDateString(),
-            'categories'=>$categories, 'categoryOptions'=>self::LIVE_CATEGORIES, 'q'=>$q, 'navigation'=>$navigation,
+            'categories'=>$categories, 'categoryOptions'=>self::LIVE_CATEGORIES, 'q'=>$q, 'searchField'=>$searchField, 'searchFields'=>$searchFields, 'showSeverity'=>$showSeverity, 'navigation'=>$navigation,
             'records'=>$rows, 'reportPrefix'=>$request->user()->isAdmin() ? 'admin' : 'official', 'generatedBy'=>$request->user()->name, 'generatedAt'=>now(),
             'dutyRequested'=>$dutyRequested, 'dutyAvailable'=>$dutyAvailable,
         ];
@@ -2536,6 +2596,9 @@ public function downloadIncidentPdf(
                             $reference
                             . ' - '
                             . $title,
+
+                        'incident_title' =>
+                            trim((string) ($incident->incident_title ?? $incident->title ?? '')),
 
                         'type' =>
                             $type,

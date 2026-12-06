@@ -47,27 +47,55 @@ class MobileEmergencyAlert extends Model
         ];
     }
 
-    /** Website list filters; callers retain their existing authorization and ownership scope. */
-    public function scopeWebsiteListFilter(\Illuminate\Database\Eloquent\Builder $query, string $name, string $status): \Illuminate\Database\Eloquent\Builder
+    public const SEARCH_FIELDS = [
+        'all' => 'All fields', 'name' => 'Name', 'emergency' => 'Emergency',
+        'number' => 'Mobile Number', 'status' => 'Status', 'triggered' => 'Triggered',
+    ];
+
+    /** All search predicates stay inside the caller's authorized/owner-scoped query. */
+    public function scopeWebsiteListFilter(\Illuminate\Database\Eloquent\Builder $query, string $name, string $status, string $field = 'name'): \Illuminate\Database\Eloquent\Builder
     {
         if ($status === 'active') {
             $query->whereIn('status', ['active', 'acknowledged']);
-        } elseif ($status === 'resolved') {
-            $query->where('status', 'resolved');
+        } elseif (in_array($status, ['acknowledged', 'resolved'], true)) {
+            $query->where('status', $status);
         }
-
-        if ($name !== '') {
-            // Treat LIKE wildcards as literal input, including the escape character.
-            $pattern = '%'.strtr(mb_strtolower($name), ['!' => '!!', '%' => '!%', '_' => '!_']).'%';
-            $query->where(function ($names) use ($pattern) {
-                $names->whereHas('user', fn ($user) => $user->whereRaw("LOWER(TRIM(name)) LIKE ? ESCAPE '!'", [$pattern]))
-                    ->orWhere(function ($fallback) use ($pattern) {
-                        $fallback->whereDoesntHave('user', fn ($user) => $user->whereRaw("TRIM(COALESCE(name, '')) <> ''"))
-                            ->whereRaw("LOWER(TRIM(reporter_name)) LIKE ? ESCAPE '!'", [$pattern]);
-                    });
-            });
-        }
-
+        if ($name === '') return $query;
+        if (!array_key_exists($field, self::SEARCH_FIELDS)) $field = 'name';
+        $pattern = '%'.strtr(mb_strtolower($name), ['!' => '!!', '%' => '!%', '_' => '!_']).'%';
+        $query->where(function ($matches) use ($field, $pattern) {
+            if (in_array($field, ['all', 'name'], true)) {
+                $matches->orWhere(function ($names) use ($pattern) {
+                    $names->whereHas('user', fn ($user) => $user->whereRaw("LOWER(TRIM(name)) LIKE ? ESCAPE '!'", [$pattern]))
+                        ->orWhere(function ($fallback) use ($pattern) {
+                            $fallback->whereDoesntHave('user', fn ($user) => $user->whereRaw("TRIM(COALESCE(name, '')) <> ''"))
+                                ->whereRaw("LOWER(COALESCE(NULLIF(TRIM(reporter_name), ''), CASE WHEN LOWER(TRIM(source)) = 'website' THEN 'Unidentified website reporter' ELSE 'Unidentified mobile user' END)) LIKE ? ESCAPE '!'", [$pattern]);
+                        });
+                });
+            }
+            if (in_array($field, ['all', 'emergency'], true)) {
+                $matches->orWhereRaw("LOWER(COALESCE(emergency_details, '')) LIKE ? ESCAPE '!'", [$pattern]);
+            }
+            if (in_array($field, ['all', 'number'], true)) {
+                $matches->orWhereRaw("LOWER(COALESCE(contact_number, '')) LIKE ? ESCAPE '!'", [$pattern]);
+            }
+            if (in_array($field, ['all', 'status'], true)) {
+                $matches->orWhereRaw("LOWER(status) LIKE ? ESCAPE '!'", [$pattern]);
+            }
+            if (in_array($field, ['all', 'triggered'], true)) {
+                // Same reliable timestamp rule as getWebsiteReportedAtAttribute; never search an overwritten trigger.
+                $date = '(CASE WHEN triggered_at IS NOT NULL AND (acknowledged_at IS NULL OR triggered_at <= acknowledged_at) AND (resolved_at IS NULL OR triggered_at <= resolved_at) THEN triggered_at WHEN created_at IS NOT NULL AND (acknowledged_at IS NULL OR created_at <= acknowledged_at) AND (resolved_at IS NULL OR created_at <= resolved_at) THEN created_at ELSE NULL END)';
+                $matches->orWhereRaw("LOWER(COALESCE(CAST($date AS CHAR), 'Unknown')) LIKE ? ESCAPE '!'", [$pattern]);
+                if ($matches->getModel()->getConnection()->getDriverName() === 'mysql') {
+                    $matches->orWhereRaw("LOWER(DATE_FORMAT($date, '%b %d, %Y %h:%i %p')) LIKE ? ESCAPE '!'", [$pattern]);
+                } elseif ($matches->getModel()->getConnection()->getDriverName() === 'sqlite') {
+                    $month = "substr('JanFebMarAprMayJunJulAugSepOctNovDec', (CAST(strftime('%m', $date) AS INTEGER)-1)*3+1, 3)";
+                    $hour = "printf('%02d', (CAST(strftime('%H', $date) AS INTEGER)+11)%12+1)";
+                    $ampm = "CASE WHEN CAST(strftime('%H', $date) AS INTEGER)<12 THEN 'AM' ELSE 'PM' END";
+                    $matches->orWhereRaw("LOWER($month || strftime(' %d, %Y ', $date) || $hour || strftime(':%M ', $date) || $ampm) LIKE ? ESCAPE '!'", [$pattern]);
+                }
+            }
+        });
         return $query;
     }
 

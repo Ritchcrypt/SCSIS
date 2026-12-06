@@ -90,10 +90,14 @@ class AnnouncementController extends Controller
                 'options' => [
                     'categories' => $this->optionList($this->categories()),
                     'priorities' => $this->optionList($this->priorities()),
-                    'audiences' => $this->optionList($this->audiences()),
+                    'audiences' => $this->optionList($request->header('X-TabangNow-Workflow') === 'announcement-v1' ? array_diff_key($this->audiences(), ['tanod'=>true]) : $this->audiences()),
+                    'presets' => $canManage ? $this->presetOptions() : [],
+                    'can_manage_presets' => $canManage && $user->isAdmin() && Schema::hasTable(\App\Support\WebsiteAnnouncementPresets::TABLE),
                 ],
                 'permissions' => [
                     'can_create' => $canManage,
+                    'can_edit' => $canManage && $user->isAdmin(),
+                    'can_attach_photo' => $canManage && $user->isAdmin(),
                     'can_toggle' => $canManage,
                     'can_delete' => $canManage,
                 ],
@@ -113,6 +117,17 @@ class AnnouncementController extends Controller
     {
         Gate::authorize('create', Announcement::class);
 
+        if ($request->header('X-TabangNow-Workflow') === 'announcement-v1' || $request->has('barangay_ids')) {
+            if ($request->header('X-TabangNow-Workflow') === 'announcement-v1') {
+                $request->validate(['audience'=>['required', Rule::notIn(['tanod'])], 'announcement_preset_key'=>['required','string','max:64']]);
+            }
+            $posted = app(\App\Http\Controllers\AnnouncementController::class)->store($request, true);
+            $result = $posted->getData(true);
+            $announcement = Announcement::with('poster')->findOrFail($result['id']);
+            return response()->json(['message'=>$result['message'], 'data'=>$this->serializeAnnouncement($announcement)], 201)->header('Cache-Control', 'no-store, private');
+        }
+
+        abort_if($request->hasFile('photo'), 422, 'Photo uploads require the current announcement workflow.');
         $validated = $request->validate([
             'title' => ['required', 'string', 'max:255'],
             'content' => ['required', 'string', 'max:5000'],
@@ -189,6 +204,28 @@ class AnnouncementController extends Controller
             ->header('Cache-Control', 'no-store, private');
     }
 
+    private function presetOptions(): array
+    {
+        return collect(\App\Support\WebsiteAnnouncementPresets::options())->map(
+            fn ($preset, $key) => ['value'=>$key, 'label'=>$preset['title'], 'title'=>$preset['title'], 'content'=>$preset['content']]
+        )->values()->all();
+    }
+
+    public function managePresets(Request $request): JsonResponse
+    {
+        abort_unless($request->user()?->isAdmin() && Gate::allows('create', Announcement::class), 403);
+        abort_unless(Schema::hasTable(\App\Support\WebsiteAnnouncementPresets::TABLE), 503);
+        $action = $request->validate(['preset_action'=>['required','in:save,remove']])['preset_action'];
+        if ($action === 'save') {
+            $data = $request->validate(['preset_title'=>['required','string','max:255'], 'preset_content'=>['required','string','max:5000']]);
+            $key = \App\Support\WebsiteAnnouncementPresets::save($data['preset_title'], $data['preset_content']);
+        } else {
+            $key = $request->validate(['preset_key'=>['required','string','max:64']])['preset_key'];
+            \App\Support\WebsiteAnnouncementPresets::remove($key);
+        }
+        return response()->json(['data'=>$this->presetOptions(), 'key'=>$key])->header('Cache-Control', 'no-store, private');
+    }
+
     public function toggle(
         Request $request,
         Announcement $announcement
@@ -234,40 +271,19 @@ class AnnouncementController extends Controller
             ->header('Cache-Control', 'no-store, private');
     }
 
-    public function destroy(
-        Request $request,
-        Announcement $announcement
-    ): JsonResponse {
-        Gate::authorize('delete', $announcement);
+    public function update(Request $request, Announcement $announcement): JsonResponse
+    {
+        return app(\App\Http\Controllers\AnnouncementController::class)->update($request, $announcement, true);
+    }
 
-        $metadata = [
-            'announcement_id' => (int) $announcement->id,
-            'category' => $announcement->category,
-            'priority' => $announcement->priority,
-            'audience' => $announcement->audience,
-            'was_active' => (bool) $announcement->is_active,
-        ];
+    public function photo(Request $request, Announcement $announcement): \Symfony\Component\HttpFoundation\BinaryFileResponse
+    {
+        return app(\App\Http\Controllers\AnnouncementController::class)->photo($request, $announcement);
+    }
 
-        DB::transaction(function () use ($announcement): void {
-            $locked = Announcement::query()
-                ->lockForUpdate()
-                ->findOrFail($announcement->getKey());
-$locked->delete();
-        });
-
-        $this->recordOperationalActivity(
-            event: 'announcement.deleted',
-            category: 'announcement',
-            description: 'An announcement was deleted.',
-            metadata: $metadata,
-            request: $request,
-        );
-
-        return response()
-            ->json([
-                'message' => 'Announcement deleted successfully.',
-            ])
-            ->header('Cache-Control', 'no-store, private');
+    public function destroy(Request $request, Announcement $announcement): JsonResponse
+    {
+        return app(\App\Http\Controllers\AnnouncementController::class)->destroy($request, $announcement, true);
     }
 
     private function serializeAnnouncement(Announcement $announcement): array
@@ -275,6 +291,7 @@ $locked->delete();
         return [
             'id' => (int) $announcement->id,
             'title' => (string) $announcement->title,
+            'photo_revision' => $announcement->photo_path ? hash('sha256', $announcement->photo_path) : null,
             'content' => (string) $announcement->content,
             'category' => (string) $announcement->category,
             'category_label' => $announcement->display_category,

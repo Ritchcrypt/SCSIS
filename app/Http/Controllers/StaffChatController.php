@@ -83,6 +83,9 @@ final class StaffChatController extends Controller
             $pref->update(['hidden_through_id'=>$through]);
             // Mark only incoming messages hidden by this user's request as read.
             DB::table(self::TABLE)->where('recipient_id',$actorId)->where('sender_id',$peer)->where('id','<=',$through)->whereNull('read_at')->update(['read_at'=>now(),'updated_at'=>now()]);
+            \App\Models\UserNotification::query()->where('user_id', $actorId)->where('type', 'staff_chat')
+                ->whereIn('source_id', DB::table(self::TABLE)->where('recipient_id', $actorId)->where('sender_id', $peer)->where('id', '<=', $through)->select('id'))
+                ->where('is_read', false)->update(['is_read'=>true, 'read_at'=>now()]);
             return $through;
         });
         return $this->json(['hidden_through_id'=>$through]);
@@ -251,6 +254,11 @@ final class StaffChatController extends Controller
             $row = DB::transaction(function () use ($values, $actor, $peer) {
                 $id = DB::table(self::TABLE)->insertGetId($values);
                 \App\Services\WebsiteAudioDelivery::emit($peer, (int) $actor->id, 'low', 'chat', null, (int) $id);
+                // The existing notification observer delivers after commit. No message text on the lock screen.
+                \App\Models\UserNotification::query()->create([
+                    'user_id' => $peer, 'type' => 'staff_chat', 'source_id' => $id,
+                    'title' => 'Staff Chat', 'message' => 'You have a new staff message.', 'is_read' => false,
+                ]);
                 return DB::table(self::TABLE)->where('id', $id)->first();
             });
             $status = 201;
@@ -279,6 +287,9 @@ final class StaffChatController extends Controller
             ->whereBetween('id', [$data['first_id'], $data['last_id']])
             ->whereNull('read_at')->update(['read_at' => now(), 'updated_at' => now()]);
 
+        \App\Models\UserNotification::query()->where('user_id', $actor->id)->where('type', 'staff_chat')
+            ->whereIn('source_id', DB::table(self::TABLE)->where('recipient_id', $actor->id)->where('sender_id', $peer)->whereBetween('id', [$data['first_id'], $data['last_id']])->select('id'))
+            ->where('is_read', false)->update(['is_read'=>true, 'read_at'=>now()]);
         return $this->json(['updated' => $count]);
     }
 }

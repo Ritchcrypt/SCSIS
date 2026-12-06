@@ -17,13 +17,13 @@
         <a href="{{ route('official.incidents.index') }}" class="group block rounded-2xl border border-red-300 bg-red-50 p-6 shadow-sm transition-all duration-200 ease-out hover:-translate-y-1 hover:border-red-500 hover:shadow-lg focus:outline-none focus:ring-2 focus:ring-red-300">
             <div class="mb-5 flex h-12 w-12 items-center justify-center rounded-xl bg-red-100 text-red-700">⚠️</div>
             <p class="text-4xl font-bold text-slate-900">{{ $criticalIncidents }}</p>
-            <div class="mt-2 flex items-center justify-between gap-3"><p class="text-sm font-semibold text-red-800">Critical</p></div>
+            <div class="mt-2 flex items-center justify-between gap-3"><p class="text-sm font-semibold text-red-800">Active Critical Incidents</p></div>
         </a>
 
         <a href="{{ route('official.incidents.index') }}" class="group block rounded-2xl border border-emerald-300 bg-emerald-50 p-6 shadow-sm transition-all duration-200 ease-out hover:-translate-y-1 hover:border-emerald-500 hover:shadow-lg focus:outline-none focus:ring-2 focus:ring-emerald-300">
             <div class="mb-5 flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">✅</div>
             <p class="text-4xl font-bold text-slate-900">{{ $resolvedIncidents }}</p>
-            <div class="mt-2 flex items-center justify-between gap-3"><p class="text-sm font-semibold text-emerald-800">Resolved</p></div>
+            <div class="mt-2 flex items-center justify-between gap-3"><p class="text-sm font-semibold text-emerald-800">Resolved Incidents</p></div>
         </a>
 
         <div class="tn-duty-monitor group block rounded-2xl border border-violet-300 bg-violet-50 p-6 shadow-sm transition-all duration-200 ease-out hover:-translate-y-1 hover:border-violet-500 hover:shadow-lg">
@@ -135,7 +135,7 @@
                                                 @else text-blue-600
                                                 @endif
                                             ">
-                                                {{ ucfirst(str_replace('_', ' ', $normalizedStatus)) }}
+                                                {{ ucfirst(str_replace('_', ' ', \App\Models\Status::displayName($normalizedStatus))) }}
                                             </span>
                                             ·
                                             {{ $reportedAgo }}

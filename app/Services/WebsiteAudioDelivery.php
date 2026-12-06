@@ -14,7 +14,7 @@ final class WebsiteAudioDelivery
 {
     public static function notification(UserNotification $notification): void
     {
-        if ($notification->is_read || !$notification->web_audio_event) return;
+        if ($notification->is_read || !$notification->web_audio_event || $notification->type === 'staff_chat') return;
         $actor = $notification->web_audio_actor_id;
         try {
             self::emit((int) $notification->user_id, $actor ? (int) $actor : null,

@@ -16,14 +16,84 @@ class EmergencyAlertManagementController extends Controller
     {
         $this->authorizeResponder($request);
 
-        $alerts = MobileEmergencyAlert::query()
+        return $this->listAlerts($request);
+    }
+
+    public function residentIndex(Request $request): JsonResponse
+    {
+        $user = $this->authorizeResident($request);
+        return $this->listAlerts($request, $user->id);
+    }
+
+    public function residentShow(Request $request, MobileEmergencyAlert $emergencyAlert): JsonResponse
+    {
+        $user = $this->authorizeResident($request);
+        abort_unless((int) $emergencyAlert->user_id === (int) $user->id, 404);
+        return response()->json(['data' => $this->payload($this->freshAlert($emergencyAlert))]);
+    }
+
+    private function authorizeResident(Request $request): User
+    {
+        $user = $request->user();
+        abort_unless($user instanceof User && $user->isActive() && $user->isResident(), 403);
+        return $user;
+    }
+
+    public function manageEmergencyTypes(Request $request): JsonResponse
+    {
+        $actor = $this->authorizeResponder($request);
+        abort_unless($actor->isAdmin(), 403);
+        abort_unless(\App\Support\WebsiteEmergencyTypes::available(), 503);
+        $action = $request->validate(['type_action'=>['required','in:add,remove']])['type_action'];
+        if ($action === 'add') {
+            $label = $request->validate(['type_label'=>['required','string','max:100']])['type_label'];
+            $key = \App\Support\WebsiteEmergencyTypes::add($label);
+            $label = \App\Support\WebsiteEmergencyTypes::options()[$key];
+        } else {
+            $key = $request->validate(['type_key'=>['required','string','max:64']])['type_key'];
+            $label = \App\Support\WebsiteEmergencyTypes::remove($key);
+        }
+        app(\App\Services\ActivityLogger::class)->record('distress_signal.emergency_type_updated', 'configuration', 'Emergency type updated.', $actor, null, ['action'=>$action,'type'=>$label], $request);
+        return response()->json(['data'=>(object) \App\Support\WebsiteEmergencyTypes::options()]);
+    }
+
+    private function listAlerts(Request $request, ?int $ownerId = null): JsonResponse
+    {
+        $query = MobileEmergencyAlert::query()
             ->with([
                 'user:id,name,email,role,contact_number',
                 'acknowledgedBy:id,name',
                 'resolvedBy:id,name',
             ])
-            ->latest('triggered_at')
-            ->limit(100)
+            ->latest('triggered_at')->orderByDesc('id');
+        if ($ownerId !== null) {
+            $query->where('user_id', $ownerId);
+        }
+
+        if ($request->has('page') || $ownerId !== null) {
+            $filters = $request->validate([
+                'page' => ['sometimes', 'required', 'integer', 'min:1'],
+                'q' => ['nullable', 'string', 'max:255'],
+                'status' => ['nullable', 'in:active,acknowledged,resolved'],
+                'search_field' => ['nullable', \Illuminate\Validation\Rule::in(array_keys(MobileEmergencyAlert::SEARCH_FIELDS))],
+            ]);
+            $page = $query->websiteListFilter(
+                trim((string) ($filters['q'] ?? '')),
+                (string) ($filters['status'] ?? ''),
+                (string) ($filters['search_field'] ?? 'name')
+            )->paginate(20);
+
+            return response()->json([
+                'data' => $page->getCollection()->map(fn (MobileEmergencyAlert $alert) => $this->payload($alert))->values(),
+                'meta' => [
+                    'current_page' => $page->currentPage(),
+                    'last_page' => $page->lastPage(),
+                    'total' => $page->total(),
+                ],
+            ]);
+        }
+
+        $alerts = $query->limit(100)
             ->get()
             ->map(fn (MobileEmergencyAlert $alert) => $this->payload($alert))
             ->values();
@@ -202,6 +272,8 @@ class EmergencyAlertManagementController extends Controller
             'accuracy_meters' => $alert->accuracy_meters,
             'location_source' => $alert->location_source,
             'triggered_at' => $alert->triggered_at?->toIso8601String(),
+            'reported_at' => $alert->website_reported_at?->toIso8601String(),
+            'reported_location_address' => $alert->reported_location_address,
             'acknowledged_at' => $alert->acknowledged_at?->toIso8601String(),
             'acknowledged_by' => $alert->acknowledgedBy ? [
                 'id' => $alert->acknowledgedBy->id,

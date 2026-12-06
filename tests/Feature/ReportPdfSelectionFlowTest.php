@@ -28,7 +28,7 @@ class ReportPdfSelectionFlowTest extends TestCase
                 )
             );
 
-        $response->assertOk()->assertSee('Preview PDF')->assertSee('Download PDF')
+        $response->assertOk()->assertSee('>Preview</button>', false)->assertDontSee('>Preview PDF</button>', false)->assertSee('>Download</button>', false)->assertDontSee('>Download PDF</button>', false)
             ->assertSee('id="lr-select-all"', false)->assertDontSee('Preview all')->assertDontSee('Download all PDF');
         $this->assertTrue(Route::has('admin.reports.live.pdf'));
     }

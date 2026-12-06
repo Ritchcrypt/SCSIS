@@ -134,23 +134,7 @@ class DashboardController extends Controller
                 ->count()
             : 0;
 
-        $criticalIncidents = Incident::query()
-            ->where(
-                'priority',
-                'critical'
-            )
-            ->when(
-                ! empty($resolvedStatusIds),
-                function ($query) use (
-                    $resolvedStatusIds
-                ): void {
-                    $query->whereNotIn(
-                        'status_id',
-                        $resolvedStatusIds
-                    );
-                }
-            )
-            ->count();
+        $criticalIncidents = Incident::query()->activeCritical()->count();
 
         $recentIncidents = Incident::query()
             ->with([

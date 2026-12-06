@@ -38,7 +38,6 @@ class MobileRegistrationAndEmergencyTest extends TestCase
             'address' => 'Poblacion, Dao, Capiz',
             'barangay_id' => $barangay->id,
             'date_of_birth' => now()->subYears(23)->toDateString(),
-            'age_confirmation' => true,
             'password' => 'TabangNow#2026Secure',
             'password_confirmation' => 'TabangNow#2026Secure',
         ]);
@@ -68,7 +67,7 @@ class MobileRegistrationAndEmergencyTest extends TestCase
         );
     }
 
-    public function test_mobile_registration_rejects_underage_missing_consent_and_missing_barangay(): void
+    public function test_mobile_registration_rejects_underage_explicit_refusal_and_missing_barangay(): void
     {
         RateLimiter::clear('registration|127.0.0.1');
 
@@ -89,8 +88,19 @@ class MobileRegistrationAndEmergencyTest extends TestCase
             'password_confirmation' => 'TabangNow#2026Secure',
         ];
 
-        $this->postJson('/api/v1/auth/register', array_replace($valid, [
+        $newClient = $valid;
+        unset($newClient['age_confirmation']);
+
+        $this->postJson('/api/v1/auth/register', array_replace($newClient, [
             'date_of_birth' => now()->subYears(17)->toDateString(),
+        ]))->assertUnprocessable()->assertJsonValidationErrors('date_of_birth');
+
+        $this->postJson('/api/v1/auth/register', array_replace($newClient, [
+            'date_of_birth' => null,
+        ]))->assertUnprocessable()->assertJsonValidationErrors('date_of_birth');
+
+        $this->postJson('/api/v1/auth/register', array_replace($newClient, [
+            'date_of_birth' => now()->subYears(121)->toDateString(),
         ]))->assertUnprocessable()->assertJsonValidationErrors('date_of_birth');
 
         $this->postJson('/api/v1/auth/register', array_replace($valid, [
@@ -104,6 +114,33 @@ class MobileRegistrationAndEmergencyTest extends TestCase
         $this->assertDatabaseMissing('users', [
             'email' => 'mobile.age.validation@example.com',
         ]);
+    }
+
+    public function test_new_mobile_registration_accepts_exactly_eighteen_and_remains_pending(): void
+    {
+        RateLimiter::clear('registration|127.0.0.1');
+        $barangay = Barangay::query()->create([
+            'barangay_name' => 'Mobile Registration Boundary',
+            'location' => 'Dao, Capiz',
+        ]);
+        $dob = now()->subYears(18)->toDateString();
+        $this->postJson('/api/v1/auth/register', [
+            'name' => 'Boundary Resident',
+            'email' => 'mobile.boundary@example.com',
+            'contact_number' => '09123456789',
+            'address' => 'Dao, Capiz',
+            'barangay_id' => $barangay->id,
+            'date_of_birth' => $dob,
+            'password' => 'TabangNow#2026Secure',
+            'password_confirmation' => 'TabangNow#2026Secure',
+        ])->assertCreated()->assertJsonPath('approval_required', true)
+            ->assertJsonPath('user.role', 'resident');
+        $resident = User::query()->where('email', 'mobile.boundary@example.com')->firstOrFail();
+        $this->assertSame($dob, $resident->date_of_birth->toDateString());
+        $this->assertNotNull($resident->age_attested_at);
+        $this->assertFalse((bool) $resident->is_active);
+        $this->assertFalse((bool) $resident->status);
+        $this->assertSame('pending', $resident->registration_review_status);
     }
 
     public function test_anonymous_sos_works_without_login_and_notifies_admin_and_official_only(): void

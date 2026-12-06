@@ -603,7 +603,7 @@ $agencyOptions = $agencyOptions ?? [
                                     @endphp
 
                                     @continue(strcasecmp(trim((string) $statusLabel), 'Escalated') === 0)
-                                    <option value="{{ $statusValue }}" @selected((string) $currentStatusId === (string) $statusValue)>
+                                    <option value="{{ $statusValue }}" @selected((string) $currentStatusId === (string) $statusValue || (strcasecmp((string) $incident->currentStatus?->getRawOriginal('status_name'), 'Closed') === 0 && strcasecmp((string) $statusLabel, 'Resolved') === 0))>
                                         {{ $statusLabel }}
                                     </option>
                                 @endforeach

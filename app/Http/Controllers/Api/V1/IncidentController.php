@@ -48,6 +48,17 @@ class IncidentController extends Controller
     ) {
     }
 
+    private function usesOfficialWorkflow(Request $request): bool
+    {
+        return $request->header('X-TabangNow-Workflow') === 'official-v1';
+    }
+
+    private function officialResponders(): EloquentBuilder
+    {
+        return Employee::query()->officials()->active()
+            ->whereHas('user', fn ($query) => $query->whereIn('role', ['official', 'dao'])->where('is_active', true));
+    }
+
     public function index(Request $request): JsonResponse
     {
         Gate::authorize('viewAny', Incident::class);
@@ -109,6 +120,8 @@ class IncidentController extends Controller
                         $searchPattern
                     );
 
+                    \App\Support\WebsiteIncidentSearch::addColumns($searchQuery, $searchPattern);
+
                     $searchQuery->orWhereHas(
                         'barangay',
                         function (EloquentBuilder $barangayQuery) use ($searchPattern): void {
@@ -160,7 +173,7 @@ class IncidentController extends Controller
         );
 
         if ($statusId !== null) {
-            $query->where('status_id', $statusId);
+            $query->whereIn('status_id', Status::filterIds($statusId));
         }
 
         $severity = strtolower(
@@ -173,12 +186,15 @@ class IncidentController extends Controller
             )
         );
 
-        if (
-            $severity !== ''
-            && $severity !== 'all'
-            && array_key_exists($severity, self::SEVERITY_OPTIONS)
-        ) {
+        if ($severity === 'pending_assessment' && Schema::hasColumn('incidents', 'severity_needs_assessment')) {
+            $query->where('severity_needs_assessment', true);
+        } elseif (array_key_exists($severity, self::SEVERITY_OPTIONS)) {
             $query->where('priority', $severity);
+            if (Schema::hasColumn('incidents', 'severity_needs_assessment')) {
+                $query->where(function ($q): void {
+                    $q->where('severity_needs_assessment', false)->orWhereNull('severity_needs_assessment');
+                });
+            }
         }
 
         if (Schema::hasColumn('incidents', 'incident_datetime')) {
@@ -229,6 +245,7 @@ class IncidentController extends Controller
                     ->values(),
                 'statuses' => Status::query()
                     ->active()
+                    ->selectable()
                     ->ordered()
                     ->get()
                     ->map(
@@ -238,7 +255,7 @@ class IncidentController extends Controller
                         ]
                     )
                     ->values(),
-                'severity_options' => collect(self::SEVERITY_OPTIONS)
+                'severity_options' => collect(['pending_assessment' => 'Pending Assessment'] + self::SEVERITY_OPTIONS)
                     ->map(
                         fn (string $label, string $value): array => [
                             'value' => $value,
@@ -313,7 +330,7 @@ class IncidentController extends Controller
                         'secure_uploads.policies.incident_evidence.max_files',
                         5
                     ),
-                    'max_kilobytes_each' => (int) config(
+                    'max_kilobytes_each' => $this->usesOfficialWorkflow($request) ? SecureUploadedFile::WEBSITE_MAX_KILOBYTES : (int) config(
                         'secure_uploads.policies.incident_evidence.max_kilobytes',
                         10240
                     ),
@@ -347,6 +364,14 @@ class IncidentController extends Controller
     ): JsonResponse {
         Gate::authorize('view', $incident);
 
+        $user = $request->user();
+
+        if (! $user instanceof User) {
+            return response()->json([
+                'message' => 'Unauthenticated.',
+            ], 401);
+        }
+
         $incident->load([
             'barangay',
             'category',
@@ -363,13 +388,23 @@ class IncidentController extends Controller
         ]);
 
         $canUpdate = Gate::allows('update', $incident);
-        $canAssign = Gate::allows('assign', $incident);
+        $officialWorkflow = $this->usesOfficialWorkflow($request);
+        $canAssign = $officialWorkflow
+            ? $canUpdate && ($user->isAdmin() || $user->isOfficial())
+            : Gate::allows('assign', $incident);
         $canEscalate = Gate::allows('escalate', $incident);
         $canMessage = Gate::allows('addMessage', $incident);
 
         $statuses = $canUpdate
             ? Status::query()
                 ->active()
+                ->selectable()
+                ->when($officialWorkflow, function ($query) use ($incident): void {
+                    $query->where(function ($statuses) use ($incident): void {
+                        $statuses->whereRaw("LOWER(TRIM(status_name)) <> 'escalated'")
+                            ->orWhere('id', $incident->status_id);
+                    });
+                })
                 ->ordered()
                 ->get()
                 ->map(
@@ -382,10 +417,8 @@ class IncidentController extends Controller
             : collect();
 
         $responders = $canAssign
-            ? Employee::query()
+            ? ($officialWorkflow ? $this->officialResponders() : Employee::query()->tanods()->active())
                 ->with('user:id,name')
-                ->tanods()
-                ->active()
                 ->orderBy('id')
                 ->get()
                 ->map(
@@ -393,7 +426,7 @@ class IncidentController extends Controller
                         'id' => (int) $employee->id,
                         'name' => (string) (
                             $employee->user?->name
-                            ?? 'Tanod #' . $employee->id
+                            ?? ($officialWorkflow ? 'Official #' : 'Tanod #') . $employee->id
                         ),
                     ]
                 )
@@ -401,7 +434,7 @@ class IncidentController extends Controller
             : collect();
 
         $agencies = $canEscalate
-            ? collect($this->agencyOptions())
+            ? collect($officialWorkflow ? \App\Support\WebsiteEscalationAgencies::options() : $this->agencyOptions())
                 ->map(
                     fn (string $label, string $value): array => [
                         'value' => $value,
@@ -418,8 +451,10 @@ class IncidentController extends Controller
             ),
             'permissions' => [
                 'can_update' => $canUpdate,
+                'can_assess_severity' => $canUpdate && $user->isAdmin(),
                 'can_assign' => $canAssign,
                 'can_escalate' => $canEscalate,
+                'can_manage_agencies' => $officialWorkflow && $canEscalate && \App\Support\WebsiteEscalationAgencies::ready(),
                 'can_message' => $canMessage,
                 'can_delete' => Gate::allows('delete', $incident),
                 'can_manage_barangays' => Gate::allows('manageBarangays'),
@@ -427,7 +462,13 @@ class IncidentController extends Controller
             'options' => [
                 'statuses' => $statuses,
                 'responders' => $responders,
+                'responder_type' => $officialWorkflow ? 'official' : 'tanod',
+                'agency_reason_presets' => $officialWorkflow && $canEscalate
+                    ? (object) \App\Support\WebsiteEscalationAgencies::agencyReasonValues() : (object) [],
                 'agencies' => $agencies,
+                'severity_options' => $user->isAdmin() && $canUpdate
+                    ? collect(self::SEVERITY_OPTIONS)->map(fn (string $label, string $value): array => ['value' => $value, 'label' => $label])->values()
+                    : [],
             ],
         ]);
     }
@@ -504,7 +545,7 @@ class IncidentController extends Controller
                 'nullable',
                 'file',
                 new SecureUploadedFile(
-                    'incident_evidence'
+                    'incident_evidence', website: $this->usesOfficialWorkflow($request)
                 ),
             ],
         ], [
@@ -693,10 +734,9 @@ class IncidentController extends Controller
 
                 $this->notifyIncidentCreated($incident);
 
-                $this->createTanodTaskFromIncident(
-                    $incident,
-                    $request
-                );
+                if (! $this->usesOfficialWorkflow($request)) {
+                    $this->createTanodTaskFromIncident($incident, $request);
+                }
             });
         } catch (Throwable $exception) {
             $this->secureUploads->deleteMany(
@@ -791,7 +831,13 @@ class IncidentController extends Controller
             ],
         ];
 
-        if ($user->isAdmin()) {
+        $rules['priority'] = $user->isAdmin()
+            ? ['nullable', Rule::in(array_keys(self::SEVERITY_OPTIONS))]
+            : ['prohibited'];
+
+        $officialWorkflow = $this->usesOfficialWorkflow($request);
+        $canAssign = $user->isAdmin() || ($officialWorkflow && $user->isOfficial());
+        if ($canAssign) {
             $rules['assigned_to'] = [
                 'nullable',
                 'integer',
@@ -799,6 +845,9 @@ class IncidentController extends Controller
             ];
         }
 
+        if ($officialWorkflow && ! $canAssign) {
+            $rules['assigned_to'] = ['prohibited'];
+        }
         $validated = $request->validate($rules);
 
         $status = Status::query()
@@ -819,7 +868,7 @@ class IncidentController extends Controller
         $assignmentWasSubmitted = false;
 
         if (
-            $user->isAdmin()
+            $canAssign
             && array_key_exists('assigned_to', $validated)
         ) {
             $assignmentWasSubmitted = true;
@@ -830,16 +879,14 @@ class IncidentController extends Controller
                     : null;
 
             if ($requestedAssignedTo !== null) {
-                $assignedTanodExists = Employee::query()
-                    ->tanods()
-                    ->active()
+                $responderExists = ($officialWorkflow ? $this->officialResponders() : Employee::query()->tanods()->active())
                     ->whereKey($requestedAssignedTo)
                     ->exists();
 
-                if (! $assignedTanodExists) {
+                if (! $responderExists) {
                     throw ValidationException::withMessages([
                         'assigned_to' =>
-                            'The selected responder must be an active barangay tanod.',
+                            $officialWorkflow ? 'The selected responder must be an active barangay official.' : 'The selected responder must be an active barangay tanod.',
                     ]);
                 }
             }
@@ -851,7 +898,8 @@ class IncidentController extends Controller
             $status,
             $validated,
             $assignmentWasSubmitted,
-            $requestedAssignedTo
+            $requestedAssignedTo,
+            $officialWorkflow
         ): void {
             $lockedIncident = Incident::query()
                 ->whereKey($incident->id)
@@ -859,6 +907,17 @@ class IncidentController extends Controller
                 ->firstOrFail();
 
             Gate::authorize('update', $lockedIncident);
+            if (strcasecmp(trim((string) $status->getRawOriginal('status_name')), 'Closed') === 0 && (int) $status->id !== (int) $lockedIncident->status_id) {
+                throw ValidationException::withMessages(['status_id' => 'Select Resolved instead of Closed.']);
+            }
+            if ($officialWorkflow && strcasecmp(trim((string) $status->status_name), 'Escalated') === 0
+                && (int) $status->id !== (int) $lockedIncident->status_id) {
+                throw ValidationException::withMessages(['status_id' => 'Use Escalate Incident to escalate this report.']);
+            }
+            if ($officialWorkflow && $assignmentWasSubmitted && $requestedAssignedTo !== null
+                && ! $this->officialResponders()->whereKey($requestedAssignedTo)->exists()) {
+                throw ValidationException::withMessages(['assigned_to' => 'The selected responder must be an active barangay official.']);
+            }
 
             $oldAssignedTo =
                 $lockedIncident->assigned_to !== null
@@ -881,6 +940,25 @@ class IncidentController extends Controller
             if (Schema::hasColumn('incidents', 'assigned_to')) {
                 $incidentUpdateData['assigned_to'] =
                     $newAssignedTo;
+            }
+
+            // Severity is assessed by DERU only; a missing priority preserves the previous assessment.
+            if ($request->user()->isAdmin() && ! empty($validated['priority'])) {
+                $priority = $validated['priority'];
+                if ((bool) $lockedIncident->severity_needs_assessment || $lockedIncident->priority !== $priority
+                    || $lockedIncident->map_severity !== $priority) {
+                    $incidentUpdateData['priority'] = $priority;
+                    foreach ([
+                        'map_severity' => $priority,
+                        'severity_needs_assessment' => false,
+                        'severity_assessed_by' => $request->user()->id,
+                        'severity_assessed_at' => now(),
+                    ] as $column => $value) {
+                        if (Schema::hasColumn('incidents', $column)) {
+                            $incidentUpdateData[$column] = $value;
+                        }
+                    }
+                }
             }
 
             $lockedIncident->update($incidentUpdateData);
@@ -916,11 +994,13 @@ class IncidentController extends Controller
                 message:
                     'Incident status changed to '
                     . $statusName
-                    . '.'
+                    . '.',
+                officialWorkflow: $officialWorkflow
             );
 
             if (
-                $newAssignedTo !== null
+                ! $officialWorkflow
+                && $newAssignedTo !== null
                 && $oldAssignedTo !== $newAssignedTo
             ) {
                 $this->createTanodAlert(
@@ -989,37 +1069,30 @@ class IncidentController extends Controller
         Incident $incident
     ): JsonResponse {
         Gate::authorize('escalate', $incident);
+        $officialWorkflow = $this->usesOfficialWorkflow($request);
 
-        $validated = $request->validate([
-            'agency' => [
-                'required',
-                'string',
-                Rule::in(
-                    array_keys(
-                        $this->agencyOptions()
-                    )
-                ),
-            ],
-            'reason' => [
-                'nullable',
-                'string',
-                'max:3000',
-            ],
-        ]);
-
-        DB::transaction(function () use (
-            $request,
-            $incident,
-            $validated
-        ): void {
-            IncidentEscalation::query()->create([
-                'incident_id' => $incident->id,
-                'escalated_by' => $request->user()->id,
-                'agency' => $validated['agency'],
-                'reason' => $validated['reason'] ?? null,
-                'escalated_at' => now(),
+        if ($officialWorkflow && $request->has('agencies')) {
+            $validated = $request->validate([
+                'agencies' => ['required', 'array', 'min:1', 'max:10'],
+                'agencies.*' => ['required', 'string', 'distinct', Rule::in(array_keys(\App\Support\WebsiteEscalationAgencies::options()))],
+                'reason' => ['nullable', 'string', 'max:3000'],
             ]);
+        } else {
+            $validated = $request->validate([
+                'agency' => ['required', 'string', Rule::in(array_keys($officialWorkflow ? \App\Support\WebsiteEscalationAgencies::options() : $this->agencyOptions()))],
+                'reason' => ['nullable', 'string', 'max:3000'],
+            ]);
+            $validated['agencies'] = [$validated['agency']];
+        }
+        $originalAgencyOrder = implode(', ', $validated['agencies']);
+        sort($validated['agencies'], SORT_STRING);
+        $validated['agency'] = implode(', ', $validated['agencies']);
 
+        $changed = DB::transaction(function () use (
+            $request, $incident, $validated, $officialWorkflow, $originalAgencyOrder
+        ): bool {
+            $incident = Incident::query()->whereKey($incident->id)->lockForUpdate()->firstOrFail();
+            Gate::authorize('escalate', $incident);
             $escalatedStatus = Status::query()
                 ->whereRaw(
                     'LOWER(status_name) = ?',
@@ -1027,6 +1100,25 @@ class IncidentController extends Controller
                 )
                 ->first();
 
+            if ($officialWorkflow && $escalatedStatus && (int) $incident->status_id === (int) $escalatedStatus->id) {
+                $lastOtherStatus = (int) $incident->statusHistories()->where('status_id', '!=', $escalatedStatus->id)->max('id');
+                $latest = $incident->statusHistories()->where('id', '>', $lastOtherStatus)
+                    ->where('status_id', $escalatedStatus->id)->where('remarks', 'like', 'Escalated to %')->orderByDesc('id')->first();
+                $reason = trim((string) ($validated['reason'] ?? ''));
+                $remarks = array_map(fn ($names) => trim('Escalated to '.$names.'. '.$reason), [$validated['agency'], $originalAgencyOrder]);
+                if ($latest && in_array(trim((string) $latest->remarks), $remarks, true)) {
+                    return false;
+                }
+            }
+            foreach ($validated['agencies'] as $agency) {
+                IncidentEscalation::query()->create([
+                    'incident_id' => $incident->id,
+                    'escalated_by' => $request->user()->id,
+                    'agency' => $agency,
+                    'reason' => $validated['reason'] ?? null,
+                    'escalated_at' => now(),
+                ]);
+            }
             if ($escalatedStatus) {
                 $incidentUpdates = [
                     'status_id' => $escalatedStatus->id,
@@ -1072,34 +1164,41 @@ class IncidentController extends Controller
                 message:
                     'Incident has been escalated to '
                     . $validated['agency']
-                    . '.'
+                    . '.',
+                officialWorkflow: $officialWorkflow
             );
 
-            $this->createTanodAlert(
-                incident: $freshIncident,
-                type: 'escalation',
-                title: 'Incident Escalated',
-                message:
-                    'Incident has been escalated to '
-                    . $validated['agency']
-                    . '.'
-            );
+            if (! $officialWorkflow) {
+                $this->createTanodAlert(
+                    incident: $freshIncident,
+                    type: 'escalation',
+                    title: 'Incident Escalated',
+                    message:
+                        'Incident has been escalated to '
+                        . $validated['agency']
+                        . '.'
+                );
+            }
+            return true;
         });
 
-        $this->recordOperationalActivity(
-            event: 'incident.escalated',
-            category: 'incident',
-            description:
-                'An incident was escalated to an external agency.',
-            metadata: [
-                'incident_id' => (int) $incident->id,
-                'incident_code' => $incident->incident_code,
-                'agency' => $validated['agency'],
-                'reason_provided' =>
-                    ! empty($validated['reason']),
-            ],
-            request: $request,
-        );
+        if ($changed) {
+            $this->recordOperationalActivity(
+                event: 'incident.escalated',
+                category: 'incident',
+                description:
+                    'An incident was escalated to an external agency.',
+                metadata: [
+                    'incident_id' => (int) $incident->id,
+                    'incident_code' => $incident->incident_code,
+                    'agency' => $validated['agency'],
+                    'reason_provided' =>
+                        ! empty($validated['reason']),
+                ],
+                request: $request,
+            );
+
+        }
 
         $incident->refresh()->load([
             'barangay',
@@ -1118,12 +1217,55 @@ class IncidentController extends Controller
 
         return response()->json([
             'message' =>
-                'Incident escalated successfully.',
+                $changed ? 'Incident escalated successfully.' : 'Escalation already recorded.',
             'data' => $this->incidentData(
                 $incident,
                 detailed: true
             ),
         ]);
+    }
+
+    public function updateEscalationAgencies(Request $request, Incident $incident): JsonResponse
+    {
+        Gate::authorize('escalate', $incident);
+        abort_unless($this->usesOfficialWorkflow($request), 403);
+        abort_unless(\App\Support\WebsiteEscalationAgencies::ready(), 409, 'Agency directory migration is required.');
+        $data = $request->validate([
+            'agency_action' => ['required', Rule::in(['add', 'remove'])],
+            'agency_name' => ['required', 'string', 'max:80', 'regex:/^[\pL\pN][\pL\pN .,&()\/-]*$/u'],
+            'reason_title' => ['nullable', 'string', 'max:100', 'required_with:reason_description', 'prohibited_if:agency_action,remove'],
+            'reason_description' => ['nullable', 'string', 'max:2000', 'required_with:reason_title', 'prohibited_if:agency_action,remove'],
+        ]);
+        $name = trim($data['agency_name']);
+        $preset = [];
+        if (! empty($data['reason_title']) && ! empty($data['reason_description'])) {
+            if (! \App\Support\WebsiteEscalationAgencies::presetsReady()) {
+                throw ValidationException::withMessages(['reason_title' => 'Agency preset migration is required.']);
+            }
+            $preset = ['reason_title' => trim($data['reason_title']), 'reason_description' => trim($data['reason_description'])];
+        }
+        DB::transaction(function () use ($data, $name, $preset): void {
+            $rows = DB::table('website_escalation_agencies')->orderBy('id')->lockForUpdate()->get();
+            $row = $rows->first(fn ($entry) => mb_strtolower($entry->name) === mb_strtolower($name));
+            if ($data['agency_action'] === 'add') {
+                if ($row) {
+                    DB::table('website_escalation_agencies')->where('id', $row->id)->update(['is_active' => true, 'updated_at' => now()] + $preset);
+                } else {
+                    DB::table('website_escalation_agencies')->insert(['name' => $name, 'is_active' => true, 'created_at' => now(), 'updated_at' => now()] + $preset);
+                }
+            } else {
+                if (! $row || ! $row->is_active || $rows->where('is_active', true)->count() <= 1) {
+                    throw ValidationException::withMessages(['agency_name' => 'Select an active agency. At least one agency must remain.']);
+                }
+                DB::table('website_escalation_agencies')->where('id', $row->id)->update(['is_active' => false, 'updated_at' => now()]);
+            }
+        });
+        $this->recordOperationalActivity(
+            event: 'incident.agency_directory_updated', category: 'incident',
+            description: 'Escalation agency directory updated.',
+            metadata: ['agency' => $name, 'action' => $data['agency_action']], request: $request,
+        );
+        return response()->json(['message' => 'Agency directory updated. Existing escalation records are unchanged.']);
     }
 
     public function storeMessage(
@@ -1501,6 +1643,7 @@ class IncidentController extends Controller
             'description' => $incident->display_description,
             'priority' => (string) $incident->priority,
             'severity_label' => $incident->severity_label,
+            'severity_needs_assessment' => (bool) $incident->severity_needs_assessment,
             'status' => $incident->currentStatus?->status_name
                 ?? (
                     is_string($incident->getAttribute('status'))
@@ -2170,7 +2313,8 @@ class IncidentController extends Controller
         Incident $incident,
         string $title,
         string $message,
-        string $type = 'incident_update'
+        string $type = 'incident_update',
+        bool $officialWorkflow = false
     ): void {
         if (! Schema::hasTable('notifications')) {
             return;
@@ -2197,7 +2341,7 @@ class IncidentController extends Controller
         $userIds = collect()
             ->merge($managementUserIds)
             ->push($incident->reporter_id)
-            ->push($incident->assignedTanod?->user_id)
+            ->push($officialWorkflow ? null : $incident->assignedTanod?->user_id)
             ->filter()
             ->unique()
             ->values();

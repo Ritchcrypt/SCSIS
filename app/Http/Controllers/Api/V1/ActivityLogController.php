@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\ActivityLog;
 use App\Support\SqlLikePattern;
+use App\Support\WebsiteActivityLogLabel;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -588,16 +589,8 @@ class ActivityLogController extends Controller
             'event' =>
                 (string)
                     $activityLog->event,
-            'event_label' =>
-                str(
-                    str_replace(
-                        '.',
-                        ' ',
-                        (string)
-                            $activityLog
-                                ->event
-                    )
-                )->headline()->toString(),
+            'event_label' => WebsiteActivityLogLabel::event((string) $activityLog->event),
+            'display_description' => WebsiteActivityLogLabel::description($activityLog),
             'category' =>
                 (string)
                     $activityLog

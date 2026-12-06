@@ -43,6 +43,9 @@ final class DashboardDaoNewsController extends Controller
         $action = $request->validate([
             'action' => ['required', Rule::in(['add', 'edit', 'review', 'unpublish', 'check', 'remove'])],
         ])['action'];
+        if (in_array($action, ['add', 'edit'], true) && is_string($request->input('url'))) {
+            $request->merge(['url' => $news->normalizeWebSubmissionUrl($request->input('url'))]);
+        }
         if (in_array($action, ['add', 'edit', 'review'], true)) {
             $data = $request->validate([
                 'id' => [$action === 'add' ? 'nullable' : 'required', 'uuid'],
@@ -60,7 +63,7 @@ final class DashboardDaoNewsController extends Controller
             elseif ($action === 'check') $news->checkCuratedLink($id); // HEAD only, no redirects or article fetch.
             else $news->removeCuratedLink($id);
         }
-        return response()->json(['message' => 'External news link '.$action.' completed.'])
+        return response()->json(['message' => 'News link '.$action.' completed.'])
             ->header('Cache-Control', 'private, no-store');
     }
 

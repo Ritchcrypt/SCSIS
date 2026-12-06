@@ -22,6 +22,7 @@ class SosReportPdfTest extends TestCase
 
         $alert = MobileEmergencyAlert::query()->create([
             'alert_code' => 'SOS-REPORT-000001',
+            'reporter_name' => 'SOS PDF Test Reporter',
             'installation_id' => 'report-test-installation',
             'request_id' => 'report-test-request',
             'status' => 'acknowledged',
@@ -40,14 +41,21 @@ class SosReportPdfTest extends TestCase
         /*
          * The accepted Reports UI uses metric-level Download PDF actions.
          * Open the Distress Signals / SOS metric before asserting this SOS
-         * record instead of expecting the retired "SOS PDF" button.
+         * record by reporter name; the long reference is no longer displayed.
          */
         $this->actingAs($admin)
             ->get('/admin/reports?period=week&metric=distress')
             ->assertOk()
             ->assertSee('Distress Signals / SOS')
-            ->assertSee('Download PDF')
-            ->assertSee($alert->alert_code);
+            ->assertSee('>Download</button>', false)->assertDontSee('>Download PDF</button>', false)
+            ->assertSee('SOS PDF Test Reporter')
+            ->assertDontSee($alert->alert_code)
+            ->assertViewHas('records', fn ($records) => $records->contains(
+                fn ($record) => $record['record_key'] === 'distress:'.$alert->id
+                    && $record['name'] === 'SOS PDF Test Reporter'
+                    && $record['has_severity'] === false
+                    && $record['severity'] === null
+            ));
 
         $webPdf = $this->actingAs($admin)
             ->get("/admin/reports/sos/{$alert->id}/pdf");

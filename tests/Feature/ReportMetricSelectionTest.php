@@ -29,7 +29,7 @@ class ReportMetricSelectionTest extends TestCase
             ->assertOk()
             ->assertSee('Active Incidents')
             ->assertViewHas('categories', ['active'])
-            ->assertSee('Download PDF')
+            ->assertSee('>Download</button>', false)->assertDontSee('>Download PDF</button>', false)
             ->assertSee('id="lr-select-all"', false)
             ->assertDontSee('Secure PDF')
             ->assertDontSee('Generate PDF')

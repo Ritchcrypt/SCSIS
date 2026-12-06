@@ -16,6 +16,25 @@ use Symfony\Component\HttpFoundation\Response;
 
 class ReportController extends Controller
 {
+    public function liveIndex(Request $request, WebsiteReportController $websiteReports): JsonResponse
+    {
+        $this->authorizeRequest($request);
+        $data = $websiteReports->apiLiveReportData($request);
+        return response()->json(['data'=>[
+            'period'=>$data['period'], 'period_label'=>$data['periodLabel'],
+            'date_from'=>$data['dateFrom'], 'date_to'=>$data['dateTo'],
+            'generated_by'=>$data['generatedBy'], 'records'=>$data['records']->values()->all(),
+            'categories'=>$data['categories'], 'category_options'=>$data['categoryOptions'],
+            'q'=>$data['q'], 'search_field'=>$data['searchField'],
+        ]])->header('Cache-Control', 'no-store, private');
+    }
+
+    public function livePdf(Request $request, WebsiteReportController $websiteReports): Response
+    {
+        $this->authorizeRequest($request);
+        return $websiteReports->exportLivePdf($request);
+    }
+
     public function index(
         Request $request,
         WebsiteReportController $websiteReports

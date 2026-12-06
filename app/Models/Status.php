@@ -25,6 +25,30 @@ class Status extends Model
         ];
     }
 
+    public static function displayName(?string $name): string
+    {
+        return strcasecmp(trim((string) $name), 'Closed') === 0 ? 'Resolved' : (string) $name;
+    }
+
+    public function getStatusNameAttribute($value): string
+    {
+        return self::displayName($value);
+    }
+
+    public function scopeSelectable($query)
+    {
+        return $query->whereRaw("LOWER(TRIM(status_name)) <> 'closed'");
+    }
+
+    public static function filterIds(int $id): array
+    {
+        $status = self::query()->find($id);
+        if ($status && strcasecmp($status->status_name, 'Resolved') === 0) {
+            return self::query()->whereRaw("LOWER(TRIM(status_name)) IN ('resolved','closed')")->pluck('id')->all();
+        }
+        return [$id];
+    }
+
     public function incidents(): HasMany
     {
         return $this->hasMany(Incident::class);

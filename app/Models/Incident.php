@@ -102,6 +102,15 @@ class Incident extends Model
         return $this->belongsTo(Status::class, 'status_id');
     }
 
+    public function scopeActiveCritical($query)
+    {
+        return $query->whereRaw("LOWER(TRIM(COALESCE(priority, ''))) = 'critical'")
+            ->whereDoesntHave('currentStatus', fn ($status) => $status->whereIn(
+                \Illuminate\Support\Facades\DB::raw('LOWER(TRIM(status_name))'),
+                ['resolved', 'closed', 'completed', 'cancelled', 'canceled', 'rejected']
+            ));
+    }
+
     public function currentStatus(): BelongsTo
     {
         return $this->belongsTo(Status::class, 'status_id');

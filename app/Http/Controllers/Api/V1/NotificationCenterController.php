@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Models\UserNotification;
+use App\Models\MobileEmergencyAlert;
 use App\Services\NotificationBellService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -21,7 +22,9 @@ class NotificationCenterController extends Controller
 
         abort_unless($user, 401, 'Authentication is required.');
 
-        $bell = $notificationBell->forUser($user);
+        $bell = $request->boolean('history')
+            ? $notificationBell->forWebsiteUser($user, includeStaffChat: true)
+            : $notificationBell->forUser($user);
 
         return response()
             ->json([
@@ -43,10 +46,16 @@ class NotificationCenterController extends Controller
 
         abort_unless($user, 401, 'Authentication is required.');
 
+        $data = $notificationBell->pulseForUser($user);
+        if ($request->boolean('audio')) {
+            $data['audio_server_time_ms'] = now()->getTimestampMs();
+            $data['mobile_audio_events'] = $notificationBell->mobileAudioEvents($user);
+        }
+
         return response()
             ->json([
                 'version' => 1,
-                'data' => $notificationBell->pulseForUser($user),
+                'data' => $data,
                 'server_time' => now()->toIso8601String(),
             ])
             ->header('Cache-Control', 'no-store, private');
@@ -209,6 +218,19 @@ class NotificationCenterController extends Controller
             ? (int) $notification->source_id
             : null;
 
+        if ($type === 'staff_chat') {
+            if (!$sourceId || !in_array($role, ['admin','official','dao'], true)) return $this->target('dashboard');
+            $peer = DB::table('staff_chat_messages as m')->join('users as u','u.id','=','m.sender_id')
+                ->where('m.id',$sourceId)->where('m.recipient_id',$notification->user_id)
+                ->where('u.is_active',true)->whereIn('u.role',['admin','official','dao'])
+                ->whereNotExists(function ($q) {
+                    $q->selectRaw('1')->from('staff_chat_history_preferences as h')
+                        ->whereColumn('h.user_id','m.recipient_id')->whereColumn('h.peer_id','m.sender_id')
+                        ->whereColumn('h.hidden_through_id','>=','m.id');
+                })->value('m.sender_id');
+            return $peer ? $this->target('staffChat',(int) $peer) : $this->target('dashboard');
+        }
+
         if ($type === 'user_registration') {
             return $role === 'admin'
                 ? $this->target('userManagement', $sourceId)
@@ -224,7 +246,11 @@ class NotificationCenterController extends Controller
             'mobile_emergency_acknowledged',
             'mobile_emergency_resolved',
         ], true)) {
-            return $this->target('dashboard');
+            $owned = $sourceId && MobileEmergencyAlert::query()
+                ->whereKey($sourceId)->where('user_id', $notification->user_id)->exists();
+            return $owned && in_array($role, ['admin', 'official', 'dao', 'resident'], true)
+                ? $this->target('distressSignal', $sourceId)
+                : $this->target('dashboard');
         }
         if ($type === 'mobile_emergency') {
             return in_array($role, ['admin', 'official', 'dao'], true)

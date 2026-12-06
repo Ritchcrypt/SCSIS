@@ -125,4 +125,43 @@ class WebsiteDistressLiveResponderTest extends TestCase
         $this->actingAs($official)->postJson($write,['action'=>'stop','session'=>$d])->assertStatus(409);
         $this->travelBack();
     }
+    public function test_browser_resident_share_is_private_and_visible_to_responders(): void
+    {
+        $owner = $this->account('resident'); $other = $this->account('resident'); $staff = $this->account('official');
+        $alert = $this->alert($owner, $staff); $session = (string) Str::uuid();
+        $write = route('emergency-alerts.live-reporter.update', $alert);
+        $read = route('emergency-alerts.live-responder.show', $alert);
+        $start = ['action'=>'start','session'=>$session];
+        $this->actingAs($other)->postJson($write, $start)->assertForbidden();
+        $this->actingAs($staff)->postJson($write, $start)->assertForbidden();
+        $this->actingAs($owner)->postJson($write, $start)->assertOk();
+        $this->postJson($write, $this->location($session))->assertOk();
+        $this->actingAs($staff)->getJson($read)->assertOk()->assertJsonPath('reporter.role','Resident')->assertJsonPath('reporter.latitude',11.41);
+        $this->actingAs($other)->getJson($read)->assertForbidden();
+        $this->actingAs($owner)->postJson($write, ['action'=>'stop','session'=>$session])->assertOk();
+        $this->actingAs($staff)->getJson($read)->assertOk()->assertJsonPath('reporter',null);
+        $this->assertEquals(11.4, $alert->fresh()->latitude);
+    }
+
+    public function test_browser_viewer_has_distinct_write_endpoint_and_reporter_watch_mode(): void
+    {
+        $owner = $this->account('resident'); $staff = $this->account('official'); $alert = $this->alert($owner, $staff);
+        $data = ['viewerId'=>'live-test', 'viewerLatitude'=>11.4, 'viewerLongitude'=>122.7,
+            'viewerAccuracy'=>20, 'viewerLiveAlertId'=>$alert->id];
+        $resident = view('distress-signal.location-viewer', $data + ['viewerShareReporter'=>true,'viewerWatchResponder'=>true])->render();
+        $this->assertStringContainsString('data-share-reporter="true"', $resident);
+        $this->assertStringContainsString(route('emergency-alerts.live-reporter.update', $alert), $resident);
+        $staffView = view('distress-signal.location-viewer', $data + ['viewerWatchReporter'=>true,'viewerShareResponder'=>true])->render();
+        $this->assertStringContainsString('data-watch-reporter="true"', $staffView);
+        $this->assertStringContainsString(route('emergency-alerts.live-responder.update', $alert), $staffView);
+    }
+
+    public function test_resident_website_list_includes_own_mobile_reports_only(): void
+    {
+        $owner = $this->account('resident'); $other = $this->account('resident'); $staff = $this->account('official');
+        $own = $this->alert($owner, $staff); $own->forceFill(['source'=>'mobile','emergency_details'=>'OWN MOBILE SOS TEST'])->save();
+        $foreign = $this->alert($other, $staff); $foreign->forceFill(['source'=>'mobile','emergency_details'=>'FOREIGN MOBILE SOS TEST'])->save();
+        $this->actingAs($owner)->get(route('resident.mobile-sos.index'))->assertOk()->assertSee('OWN MOBILE SOS TEST')->assertDontSee('FOREIGN MOBILE SOS TEST');
+        $this->get(route('distress-signal.create', ['receipt'=>1, 'receipt_id'=>$foreign->id]))->assertNotFound();
+    }
 }

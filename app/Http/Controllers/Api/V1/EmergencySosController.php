@@ -11,10 +11,18 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Schema;
+use App\Support\WebsiteEmergencyTypes;
+use Illuminate\Validation\Rule;
 use Illuminate\Support\Str;
 
 class EmergencySosController extends Controller
 {
+    public function types(): JsonResponse
+    {
+        return response()->json(['data' => (object) WebsiteEmergencyTypes::options()]);
+    }
+
     public function store(Request $request): JsonResponse
     {
         $contactNumber = (string) preg_replace(
@@ -49,6 +57,9 @@ class EmergencySosController extends Controller
             'longitude' => ['required', 'numeric', 'between:-180,180'],
             'accuracy_meters' => ['nullable', 'numeric', 'min:0', 'max:999999.99'],
             'location_source' => ['required', 'string', 'in:current,last_known'],
+            'emergency_type' => ['nullable', 'string', Rule::in(array_keys(WebsiteEmergencyTypes::options()))],
+            'reported_location_address' => ['nullable', 'string', 'max:300'],
+            'location_captured_epoch' => ['nullable', 'integer', 'min:1'],
         ], [
             'emergency_details.required' => 'Describe the emergency before sending the distress signal.',
             'emergency_details.min' => 'Emergency details must contain at least 3 characters.',
@@ -59,6 +70,27 @@ class EmergencySosController extends Controller
             'location_source.required' => 'Location source is required.',
             'location_source.in' => 'Location source must be current or last_known.',
         ]);
+
+        if (isset($validated['emergency_type'])) {
+            $label = WebsiteEmergencyTypes::options()[$validated['emergency_type']] ?? null;
+            if ($label !== null) {
+                $validated['emergency_details'] = Str::limit($label."\n".$validated['emergency_details'], 1000, '');
+            }
+        }
+        $capturedAt = null;
+        if (isset($validated['location_captured_epoch'])) {
+            $epoch = (int) $validated['location_captured_epoch'];
+            if ($epoch <= now()->timestamp + 60) {
+                $capturedAt = \Illuminate\Support\Carbon::createFromTimestamp($epoch, config('app.timezone'));
+                if (now()->timestamp - $epoch > 30) {
+                    $validated['location_source'] = 'last_known';
+                }
+            }
+        }
+        $reportedAddress = trim((string) ($validated['reported_location_address'] ?? ''));
+        if ($reportedAddress !== '') {
+            $validated['emergency_details'] = Str::limit('Reported emergency address: '.$reportedAddress."\n".$validated['emergency_details'], 1000, '');
+        }
 
         $requestId = $validated['request_id'];
         $installationId = $validated['installation_id'];
@@ -132,7 +164,9 @@ class EmergencySosController extends Controller
             $validated,
             $requestId,
             $installationId,
-            $device
+            $device,
+            $capturedAt,
+            $reportedAddress
         ): MobileEmergencyAlert {
             $alert = MobileEmergencyAlert::query()->create([
                 'alert_code' => 'TMP-'.Str::random(20),
@@ -157,6 +191,12 @@ class EmergencySosController extends Controller
                 'triggered_at' => now(),
             ]);
 
+            if ($reportedAddress !== '' && Schema::hasColumn('mobile_emergency_alerts', 'reported_location_address')) {
+                $alert->forceFill(['reported_location_address' => $reportedAddress]);
+            }
+            if ($capturedAt !== null && Schema::hasColumn('mobile_emergency_alerts', 'location_captured_at')) {
+                $alert->forceFill(['location_captured_at' => $capturedAt]);
+            }
             $alert->forceFill([
                 'alert_code' => 'SOS-'.now()->format('Ymd').'-'.str_pad((string) $alert->id, 6, '0', STR_PAD_LEFT),
             ])->save();
@@ -237,6 +277,8 @@ class EmergencySosController extends Controller
             'accuracy_meters' => $alert->accuracy_meters,
             'location_source' => $alert->location_source,
             'triggered_at' => $alert->triggered_at?->toIso8601String(),
+            'location_captured_at' => $alert->location_captured_at?->toIso8601String(),
+            'reported_location_address' => $alert->reported_location_address,
         ];
     }
 }

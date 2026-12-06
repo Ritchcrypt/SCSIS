@@ -26,7 +26,7 @@ class ReportsUiCleanupTest extends TestCase
             )
             ->assertOk()
             ->assertDontSee('Generate PDF')
-            ->assertSee('Download PDF')
+            ->assertSee('>Download</button>', false)->assertDontSee('>Download PDF</button>', false)
             ->assertSee('Custom / Previous Dates');
         $this->assertMatchesRegularExpression('/id="lr-dates"\s+hidden(?:\s|>)/', $response->getContent());
 

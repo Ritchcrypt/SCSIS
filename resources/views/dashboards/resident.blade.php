@@ -34,7 +34,7 @@
             <p class="text-sm font-semibold text-orange-700">Active Reports</p><p class="mt-3 text-3xl font-bold text-orange-900">{{ $activeReportsCount }}</p><p class="mt-2 text-xs text-orange-700">Reports currently being handled</p>
         </a>
         <a href="{{ route('resident.incidents.index') }}" class="block rounded-2xl border border-green-200 bg-green-50 p-5 shadow-sm transition duration-200 hover:-translate-y-1 hover:shadow-lg focus:outline-none focus:ring-2 focus:ring-green-300">
-            <p class="text-sm font-semibold text-green-700">Resolved Reports</p><p class="mt-3 text-3xl font-bold text-green-900">{{ $resolvedReportsCount }}</p><p class="mt-2 text-xs text-green-700">Reports already resolved or closed</p>
+            <p class="text-sm font-semibold text-green-700">Resolved Reports</p><p class="mt-3 text-3xl font-bold text-green-900">{{ $resolvedReportsCount }}</p><p class="mt-2 text-xs text-green-700">Reports already resolved</p>
         </a>
     </div>
 

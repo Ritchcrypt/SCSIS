@@ -28,19 +28,23 @@ class MobileEmergencyAlertController extends Controller
         $rawName = $request->query('q');
         $name = is_string($rawName) ? mb_substr(trim($rawName), 0, 255) : '';
         $rawStatus = $request->query('status');
-        $status = in_array($rawStatus, ['active', 'resolved'], true) ? $rawStatus : '';
+        $status = in_array($rawStatus, ['active', 'acknowledged', 'resolved'], true) ? $rawStatus : '';
+        $rawField = $request->query('search_field');
+        $field = is_string($rawField) && array_key_exists($rawField, MobileEmergencyAlert::SEARCH_FIELDS) ? $rawField : ($name === '' ? 'all' : 'name');
         $alerts = MobileEmergencyAlert::query()
-            ->websiteListFilter($name, $status)
+            ->websiteListFilter($name, $status, $field)
             ->with('user:id,name,role')
             ->latest('triggered_at')
             ->latest('id')
-            ->paginate(20)->appends(array_filter(['q' => $name, 'status' => $status], fn ($value) => $value !== ''));
+            ->paginate(20)->appends(array_filter(['q' => $name, 'status' => $status, 'search_field' => $field], fn ($value) => $value !== ''));
 
         return view('emergency-alerts.index', [
             'alerts' => $alerts,
             'pulse' => $pulse,
             'searchName' => $name,
             'searchStatus' => $status,
+            'searchField' => $field,
+            'searchFields' => MobileEmergencyAlert::SEARCH_FIELDS,
         ]);
     }
 

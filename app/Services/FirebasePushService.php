@@ -56,7 +56,7 @@ class FirebasePushService
             return;
         }
 
-        $alertTier = $this->resolveAlertTier($notification);
+        $alertTier = $this->resolveDeliveryTier($notification);
 
         foreach ($tokens as $pushToken) {
             try {
@@ -114,7 +114,7 @@ class FirebasePushService
         string $alertTier
     ): Response {
         $type = strtolower(trim((string) ($notification->type ?? 'notification')));
-        $androidPresentation = $this->androidPresentation($type, $alertTier);
+        $androidPresentation = $this->deliveryPresentation($type, $alertTier);
         // Flutter has an established Code Red type policy that takes precedence
         // over the database-derived alert tier (for example announcements).
         // The delivery priority and TTL must agree with the selected channel.
@@ -124,7 +124,7 @@ class FirebasePushService
             'tabangnow_silent_v1' => 'silent',
             default => 'low',
         };
-        $highPriority = in_array($deliveryTier, ['critical', 'moderate'], true);
+        $highPriority = $deliveryTier !== 'silent';
 
         $title = trim((string) ($notification->title ?: 'TabangNow notification'));
         $body = trim((string) ($notification->message ?: $notification->title ?: 'You have a new notification.'));
@@ -140,8 +140,8 @@ class FirebasePushService
          * handler, including in the Android background isolate. When an FCM
          * notification payload is present Android auto-renders it and does
          * not call that handler, so FLAG_INSISTENT and repeating vibration
-         * never start. Send high-priority DATA-ONLY for Code Red, retaining
-         * Android-managed notification + sound for Moderate, Low and Silent.
+         * never start. Send high-priority DATA-ONLY for Code Red, using data-only transport for all audible tiers so the app can arbitrate.
+         * Only Silent remains Android-managed.
          * Do not send both payload types for one alert: that duplicates sound.
          */
         $message = [
@@ -153,6 +153,8 @@ class FirebasePushService
                     ? (string) $notification->source_id
                     : '',
                 'alert_tier' => $alertTier,
+                'audio_suppressed' => $alertTier === 'silent' ? '1' : '0',
+                'audio_event' => (string) ($notification->web_audio_event ?? ''),
                 'title' => Str::limit($title, 120, ''),
                 'body' => Str::limit($body, 900, ''),
             ],
@@ -162,7 +164,7 @@ class FirebasePushService
             ],
         ];
 
-        if ($deliveryTier !== 'critical') {
+        if ($deliveryTier === 'silent') {
             $message['notification'] = [
                 'title' => Str::limit($title, 120, ''),
                 'body' => Str::limit($body, 900, ''),
@@ -229,6 +231,20 @@ class FirebasePushService
             ],
             default => ['channel_id' => 'tabangnow_silent_v1'],
         };
+    }
+
+    /** Match the existing recipient-only website policy, including self-SOS receipts. */
+    public function resolveDeliveryTier(UserNotification $notification): string
+    {
+        return WebsiteAudioDelivery::tier($notification);
+    }
+
+    private function deliveryPresentation(string $type, string $tier): array
+    {
+        // Explicit suppression wins over a normally Code Red event type.
+        return $tier === 'silent'
+            ? ['channel_id' => 'tabangnow_silent_v1']
+            : $this->androidPresentation($type, $tier);
     }
 
     public function resolveAlertTier(UserNotification $notification): string

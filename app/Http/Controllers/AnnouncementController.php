@@ -149,7 +149,7 @@ class AnnouncementController extends Controller
         return redirect()->route('admin.announcements.index')->with('success','Announcement template removed.');
     }
 
-    public function store(Request $request): RedirectResponse
+    public function store(Request $request, bool $mobileJson = false): RedirectResponse|\Illuminate\Http\JsonResponse
     {
         Gate::authorize('create', Announcement::class);
         abort_if($request->hasFile('photo') && ! $request->user()->isAdmin(), 403);
@@ -334,16 +334,13 @@ class AnnouncementController extends Controller
             request: $request,
         );
 
+        if ($mobileJson) {
+            return response()->json(['message'=>'Announcement posted to the selected barangays.', 'id'=>(int) $announcement->id], 201)->header('Cache-Control', 'no-store, private');
+        }
+
         return redirect()
-            ->to(
-                $this->announcementIndexUrl(
-                    $request->user()
-                )
-            )
-            ->with(
-                'success',
-                'Announcement posted to the selected barangays and matching users were notified.'
-            );
+            ->to($this->announcementIndexUrl($request->user()))
+            ->with('success', 'Announcement posted to the selected barangays and matching users were notified.');
     }
 
     /**
@@ -366,8 +363,9 @@ class AnnouncementController extends Controller
 
     public function update(
         Request $request,
-        Announcement $announcement
-    ): RedirectResponse {
+        Announcement $announcement,
+        bool $mobileJson = false
+    ): RedirectResponse|\Illuminate\Http\JsonResponse {
         abort_unless($request->user()?->isAdmin(), 403);
         Gate::authorize('update', $announcement);
 
@@ -375,15 +373,15 @@ class AnnouncementController extends Controller
             'title' => ['required', 'string', 'max:255'],
             'content' => ['required', 'string', 'max:5000'],
             'photo' => ['nullable', 'file', new SecureUploadedFile('announcement_photo', website: true)],
-            'category' => ['required', Rule::in(array_keys($this->categories()))],
-            'priority' => ['required', Rule::in(array_keys($this->priorities()))],
+            'category' => $mobileJson ? ['prohibited'] : ['required', Rule::in(array_keys($this->categories()))],
+            'priority' => $mobileJson ? ['prohibited'] : ['required', Rule::in(array_keys($this->priorities()))],
         ]);
 
         // A calamity-mode notification has a different delivery type and may
         // trigger an emergency alarm. Editing must NEVER change that mode.
         $oldCalamity = $announcement->category === 'calamity'
             || (bool) $announcement->activate_calamity_mode;
-        $newCalamity = $validated['category'] === 'calamity'
+        $newCalamity = ($mobileJson ? $announcement->category : $validated['category']) === 'calamity'
             || (bool) $announcement->activate_calamity_mode;
         if ($oldCalamity !== $newCalamity) {
             throw ValidationException::withMessages([
@@ -402,7 +400,8 @@ class AnnouncementController extends Controller
                 &$oldPhoto,
                 $validated,
                 $newTitle,
-                $newContent
+                $newContent,
+                $mobileJson
             ): void {
                 // Serialize concurrent photo replacements on the same publication.
                 $announcement = Announcement::query()->lockForUpdate()->findOrFail($announcement->id);
@@ -411,9 +410,11 @@ class AnnouncementController extends Controller
                 $changes = [
                     'title' => $newTitle,
                     'content' => $newContent,
-                    'category' => $validated['category'],
-                    'priority' => $validated['priority'],
                 ];
+                if (! $mobileJson) {
+                    $changes['category'] = $validated['category'];
+                    $changes['priority'] = $validated['priority'];
+                }
                 if ($photoPath !== null) {
                     $changes['photo_path'] = $photoPath;
                 }
@@ -453,6 +454,9 @@ class AnnouncementController extends Controller
             request: $request,
         );
 
+        if ($mobileJson) {
+            return response()->json(['message'=>'Published announcement updated without sending another notification.'])->header('Cache-Control', 'no-store, private');
+        }
         return redirect()
             ->route('admin.announcements.index')
             ->with('success', 'Published announcement updated without sending another notification.');
@@ -504,8 +508,9 @@ class AnnouncementController extends Controller
 
     public function destroy(
         Request $request,
-        Announcement $announcement
-    ): RedirectResponse {
+        Announcement $announcement,
+        bool $mobileJson = false
+    ): RedirectResponse|\Illuminate\Http\JsonResponse {
         Gate::authorize('delete', $announcement);
 
         $auditMetadata = [
@@ -534,12 +539,12 @@ class AnnouncementController extends Controller
             request: $request,
         );
 
+        if ($mobileJson) {
+            return response()->json(['message'=>'Announcement deleted successfully.'])->header('Cache-Control', 'no-store, private');
+        }
         return redirect()
             ->to($this->announcementIndexUrl($request->user()))
-            ->with(
-                'success',
-                'Announcement deleted successfully.'
-            );
+            ->with('success', 'Announcement deleted successfully.');
     }
 
     private function notifyTargetUsers(

@@ -72,17 +72,23 @@ class WebsiteDistressSignalController extends Controller
         $rawName = $request->query('q');
         $name = is_string($rawName) ? mb_substr(trim($rawName), 0, 255) : '';
         $rawStatus = $request->query('status');
-        $status = in_array($rawStatus, ['active', 'resolved'], true) ? $rawStatus : '';
+        $status = in_array($rawStatus, ['active', 'acknowledged', 'resolved'], true) ? $rawStatus : '';
+        $rawField = $request->query('search_field');
+        $field = is_string($rawField) && array_key_exists($rawField, MobileEmergencyAlert::SEARCH_FIELDS) ? $rawField : ($name === '' ? 'all' : 'name');
         // Use exactly the same ownership scope as receipt access. Never include another user's alerts.
-        $alerts = MobileEmergencyAlert::query()->where('source', 'website')
-            ->where('user_id', $user->id)->where('installation_id', $this->installationId($request))
-            ->websiteListFilter($name, $status)
+        $alerts = MobileEmergencyAlert::query()->where('user_id', $user->id)
+            ->where(function ($query) use ($request) {
+                $query->where('source', 'mobile')->orWhere(function ($website) use ($request) {
+                    $website->where('source', 'website')->where('installation_id', $this->installationId($request));
+                });
+            })
+            ->websiteListFilter($name, $status, $field)
             ->with('user:id,name,role')->latest('id')->paginate(20)
-            ->appends(array_filter(['q' => $name, 'status' => $status], fn ($value) => $value !== ''));
+            ->appends(array_filter(['q' => $name, 'status' => $status, 'search_field' => $field], fn ($value) => $value !== ''));
 
         return response()->view('emergency-alerts.index', [
             'alerts' => $alerts, 'residentView' => true,
-            'searchName' => $name, 'searchStatus' => $status,
+            'searchName' => $name, 'searchStatus' => $status, 'searchField' => $field, 'searchFields' => MobileEmergencyAlert::SEARCH_FIELDS,
         ])->header('Cache-Control', 'private, no-store');
     }
 

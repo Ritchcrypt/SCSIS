@@ -18,6 +18,7 @@ class RoleDashboardController extends Controller
         return view('dashboards.official', [
             'summary' => [
                 'total_incidents' => $this->incidentCount(),
+                'critical_incidents' => Incident::query()->activeCritical()->count(),
                 'pending_incidents' => $this->incidentStatusCount([
                     'pending',
                     'reported',

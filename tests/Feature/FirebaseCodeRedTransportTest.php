@@ -32,34 +32,68 @@ class FirebaseCodeRedTransportTest extends TestCase
             self::assertSame($type, $message['data']['type'], $type);
             self::assertSame('777', $message['data']['notification_id'], $type);
             self::assertSame('Sample Code Red', $message['data']['title'], $type);
+            self::assertSame('critical', $message['data']['alert_tier'], $type);
+            self::assertSame('0', $message['data']['audio_suppressed'], $type);
         }
     }
 
-    public function test_normal_tiers_keep_android_managed_notification_and_sound(): void
+    public function test_audible_normal_tiers_use_data_only_for_app_audio_arbitration(): void
     {
-        $moderate = $this->sendMessage('resident_complaint', 'moderate');
-        self::assertSame('Sample Code Red', $moderate['notification']['title']);
-        self::assertSame('tabangnow_moderate_v2', $moderate['android']['notification']['channel_id']);
-        self::assertSame('tabangnow_moderate_v1', $moderate['android']['notification']['sound']);
-        self::assertSame('high', $moderate['android']['priority']);
+        foreach ([
+            ['resident_complaint', 'moderate', '3600s'],
+            ['account_activated', 'low', '86400s'],
+            ['staff_chat', 'low', '86400s'],
+        ] as [$type, $tier, $ttl]) {
+            $message = $this->sendMessage($type, $tier);
+            $this->assertAudibleDataOnly($message, $type, $tier, $ttl);
+        }
+    }
 
-        $low = $this->sendMessage('account_activated', 'low');
-        self::assertSame('tabangnow_low_v2', $low['android']['notification']['channel_id']);
-        self::assertSame('tabangnow_low_v1', $low['android']['notification']['sound']);
-        self::assertSame('normal', $low['android']['priority']);
-
-        $silent = $this->sendMessage('system', 'silent');
-        self::assertSame('tabangnow_silent_v1', $silent['android']['notification']['channel_id']);
-        self::assertArrayNotHasKey('sound', $silent['android']['notification']);
-        self::assertSame('normal', $silent['android']['priority']);
+    public function test_silent_delivery_keeps_android_managed_notification_without_sound(): void
+    {
+        foreach (['system', 'incident_message', 'mobile_emergency_received'] as $type) {
+            $silent = $this->sendMessage($type, 'silent');
+            self::assertSame('Sample Code Red', $silent['notification']['title']);
+            self::assertSame('Test notification only', $silent['notification']['body']);
+            self::assertSame('tabangnow_silent_v1', $silent['android']['notification']['channel_id']);
+            self::assertArrayNotHasKey('sound', $silent['android']['notification']);
+            self::assertSame('normal', $silent['android']['priority']);
+            self::assertSame('86400s', $silent['android']['ttl']);
+            self::assertSame($type, $silent['data']['type']);
+            self::assertSame('silent', $silent['data']['alert_tier']);
+            self::assertSame('1', $silent['data']['audio_suppressed']);
+            self::assertSame('777', $silent['data']['notification_id']);
+        }
     }
 
     public function test_legacy_critical_field_does_not_escalate_a_non_red_event(): void
     {
         $message = $this->sendMessage('resident_complaint', 'critical');
 
-        self::assertSame('tabangnow_moderate_v2', $message['android']['notification']['channel_id']);
-        self::assertArrayHasKey('notification', $message);
+        // The moderate TTL and channel classification must be preserved even
+        // though the legacy tier travels in the data for Flutter to normalize.
+        $this->assertAudibleDataOnly($message, 'resident_complaint', 'critical', '3600s');
+        $method = new ReflectionMethod(FirebasePushService::class, 'deliveryPresentation');
+        $method->setAccessible(true);
+        self::assertSame([
+            'channel_id' => 'tabangnow_moderate_v2',
+            'sound' => 'tabangnow_moderate_v1',
+        ], $method->invoke(new FirebasePushService(), 'resident_complaint', 'critical'));
+    }
+
+    private function assertAudibleDataOnly(array $message, string $type, string $tier, string $ttl): void
+    {
+        self::assertArrayNotHasKey('notification', $message, $type);
+        self::assertArrayNotHasKey('notification', $message['android'], $type);
+        self::assertSame('high', $message['android']['priority'], $type);
+        self::assertSame($ttl, $message['android']['ttl'], $type);
+        self::assertSame($type, $message['data']['type'], $type);
+        self::assertSame($tier, $message['data']['alert_tier'], $type);
+        self::assertSame('0', $message['data']['audio_suppressed'], $type);
+        self::assertSame('777', $message['data']['notification_id'], $type);
+        self::assertSame('10', $message['data']['source_id'], $type);
+        self::assertSame('Sample Code Red', $message['data']['title'], $type);
+        self::assertSame('Test notification only', $message['data']['body'], $type);
     }
 
     private function sendMessage(string $type, string $tier): array

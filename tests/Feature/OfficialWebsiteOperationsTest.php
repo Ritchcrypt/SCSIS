@@ -90,6 +90,25 @@ final class OfficialWebsiteOperationsTest extends TestCase
         $this->assertSame(1, OfficialRosterService::onDutyCount());
     }
 
+    public function test_mobile_official_roster_uses_shared_duty_and_role_scope(): void
+    {
+        foreach ([$this->admin, $this->resident, $this->legacy] as $actor) {
+            \Laravel\Sanctum\Sanctum::actingAs($actor, ['mobile']);
+            $this->getJson('/api/v1/official-roster')->assertForbidden();
+            $this->patchJson('/api/v1/official-roster/duty', ['on_duty'=>true])->assertForbidden();
+        }
+        \Laravel\Sanctum\Sanctum::actingAs($this->official, ['mobile']);
+        $this->patchJson('/api/v1/official-roster/duty', ['on_duty'=>true, 'barangay_id'=>1, 'user_id'=>$this->peer->id])->assertOk();
+        $this->assertDatabaseHas('official_work_duty', ['user_id'=>$this->official->id, 'on_duty'=>true]);
+        $this->assertDatabaseMissing('official_work_duty', ['user_id'=>$this->peer->id]);
+        $this->getJson('/api/v1/official-roster')->assertOk()->assertJsonPath('data.total_officials', 3)
+            ->assertJsonPath('data.on_duty_count', 1)->assertJsonPath('data.mine.on_duty', true)
+            ->assertJsonCount(3, 'data.officials');
+        $this->patchJson('/api/v1/official-roster/duty', ['on_duty'=>false, 'barangay_id'=>9999])->assertUnprocessable();
+        $this->assertSame(1, OfficialRosterService::onDutyCount());
+        $this->getJson('/api/v1/official-roster/'.$this->resident->id.'/photo')->assertNotFound();
+    }
+
     public function test_retired_alert_module_cannot_modify_existing_notifications(): void
     {
         $id = DB::table('notifications')->insertGetId(['user_id'=>$this->official->id,'type'=>'incident_reported','title'=>'Notice','message'=>'Test','created_at'=>now(),'updated_at'=>now()]);

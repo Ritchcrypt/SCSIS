@@ -193,7 +193,7 @@ class IncidentController extends Controller
             ->when(
                 $request->filled('status') && $request->string('status')->toString() !== 'all',
                 function ($query) use ($request) {
-                    $query->where('status_id', $request->integer('status'));
+                    $query->whereIn('status_id', Status::filterIds($request->integer('status')));
                 }
             )
             ->when(
@@ -225,6 +225,7 @@ class IncidentController extends Controller
             ->get();
 
         $statuses = Status::active()
+            ->selectable()
             ->ordered()
             ->get();
 
@@ -265,6 +266,7 @@ class IncidentController extends Controller
             'messages.user',
         ]);
 $statuses = Status::active()
+            ->selectable()
             ->ordered()
             ->get();
 
@@ -681,6 +683,10 @@ $validated = $request->validate($rules);
             ->findOrFail(
                 (int) $validated['status_id']
             );
+
+        if (! $keepCurrentStatus && strcasecmp(trim((string) $status->getRawOriginal('status_name')), 'Closed') === 0) {
+            throw ValidationException::withMessages(['status_id' => 'Select Resolved instead of Closed.']);
+        }
 
         if (! $keepCurrentStatus && strcasecmp(trim((string) $status->status_name), 'Escalated') === 0) {
             throw ValidationException::withMessages(['status_id' => 'Use Escalate Incident to escalate this report.']);

@@ -50,6 +50,9 @@ Route::middleware(['web', 'auth', 'active.user'])->group(function (): void {
     Route::post('/emergency-alerts/{emergencyAlert}/live-responder', [\App\Http\Controllers\DistressLiveResponderController::class, 'update'])
         ->middleware('throttle:60,1')->name('emergency-alerts.live-responder.update');
 
+    Route::post('/emergency-alerts/{emergencyAlert}/live-reporter', [\App\Http\Controllers\DistressLiveResponderController::class, 'updateReporter'])
+        ->middleware(['role:resident', 'throttle:60,1'])->name('emergency-alerts.live-reporter.update');
+
     Route::patch('/emergency-alerts/{emergencyAlert}/acknowledge', [
         MobileEmergencyAlertController::class,
         'acknowledge',

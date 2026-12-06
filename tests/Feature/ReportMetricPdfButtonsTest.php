@@ -27,7 +27,7 @@ class ReportMetricPdfButtonsTest extends TestCase
                 )
             );
 
-        $response->assertOk()->assertSee('Preview PDF')->assertSee('Download PDF')
+        $response->assertOk()->assertSee('>Preview</button>', false)->assertDontSee('>Preview PDF</button>', false)->assertSee('>Download</button>', false)->assertDontSee('>Download PDF</button>', false)
             ->assertSee('name="mode" value="preview"', false)->assertSee('name="mode" value="download"', false)
             ->assertDontSee('Download selected PDF')->assertDontSee('Download all PDF');
         $response->assertViewHas('categoryOptions', fn(array $options): bool => count($options) === 7);

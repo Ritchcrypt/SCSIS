@@ -56,6 +56,10 @@ class DashboardParityController extends DashboardController
             $data['summary'] = $summary;
         }
 
+        if (in_array($role, ['admin', 'official', 'dao'], true)) {
+            $data['summary']['officials_on_duty'] = \App\Services\OfficialRosterService::onDutyCount();
+        }
+
         $data['weather_feed'] = $this->weatherFeed();
         $payload['data'] = $data;
 
@@ -94,23 +98,8 @@ class DashboardParityController extends DashboardController
 
     private function criticalIncidentCount(): int
     {
-        if (! Schema::hasTable('incidents')) {
-            return 0;
-        }
-
-        if (Schema::hasColumn('incidents', 'priority')) {
-            return Incident::query()
-                ->whereRaw('LOWER(TRIM(priority)) = ?', ['critical'])
-                ->count();
-        }
-
-        if (Schema::hasColumn('incidents', 'severity')) {
-            return Incident::query()
-                ->whereRaw('LOWER(TRIM(severity)) = ?', ['critical'])
-                ->count();
-        }
-
-        return 0;
+        if (! Schema::hasTable('incidents') || ! Schema::hasColumn('incidents', 'priority')) return 0;
+        return Incident::query()->activeCritical()->count();
     }
 
     private function countTanodOnDuty(): int

@@ -126,7 +126,7 @@ class AuthController extends Controller
                 'before_or_equal:'.now()->subYears(18)->toDateString(),
                 'after_or_equal:'.now()->subYears(120)->toDateString(),
             ],
-            'age_confirmation' => ['accepted'],
+            'age_confirmation' => ['sometimes', 'accepted'],
             'password' => [
                 'required',
                 'string',

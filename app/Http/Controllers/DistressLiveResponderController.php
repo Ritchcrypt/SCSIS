@@ -53,8 +53,10 @@ class DistressLiveResponderController extends Controller
 
     private function shareable(MobileEmergencyAlert $alert): bool
     {
-        return $alert->source === 'website' && $alert->user_id !== null
-            && $alert->installation_id === 'website-user-'.(int) $alert->user_id;
+        return $alert->user_id !== null && (
+            ($alert->source === 'website' && $alert->installation_id === 'website-user-'.(int) $alert->user_id)
+            || ($alert->source === 'mobile' && $alert->device_id !== null)
+        );
     }
 
     private function sessions(MobileEmergencyAlert $alert): array
@@ -76,8 +78,7 @@ class DistressLiveResponderController extends Controller
     {
         return $user->isActive() && ($user->isResident() || $user->isOfficial() || $user->isAdmin())
             && (int) $alert->user_id === (int) $user->id
-            && $alert->source === 'website'
-            && $alert->installation_id === 'website-user-'.(int) $user->id;
+            && $this->shareable($alert);
     }
 
     public function show(Request $request, MobileEmergencyAlert $emergencyAlert): JsonResponse
@@ -97,10 +98,22 @@ class DistressLiveResponderController extends Controller
                 return $this->response(['state'=>'not_sharing','own_state'=>'not_sharing','responders'=>[]]);
             }
             $sessions = $this->sessions($alert);
-            $own = $staff ? $this->sessionStatus($sessions[$user->id] ?? null) : 'not_sharing';
+            $reporterSession = $sessions['reporter'] ?? null;
+            $own = $staff ? $this->sessionStatus($sessions[$user->id] ?? null) : $this->sessionStatus($reporterSession);
+            $reporterFix = null;
+            if ($staff && $this->sessionStatus($reporterSession) === 'live') {
+                $owner = User::query()->find($alert->user_id);
+                if ($owner && $owner->isResident() && $this->isReporter($owner, $alert)) {
+                    $fix = $reporterSession['fix'];
+                    $reporterFix = ['id'=>(int) $owner->id, 'responder_name'=>$owner->name, 'role'=>'Resident',
+                        'latitude'=>$fix['latitude'], 'longitude'=>$fix['longitude'], 'accuracy'=>$fix['accuracy'],
+                        'age_seconds'=>max(0, now()->timestamp - (int) $fix['captured_at'])];
+                }
+            }
             // Only the reporter receives other people's coordinates. Staff only need their own session status.
-            if (!$reporter) return $this->response(['state'=>$own,'own_state'=>$own,'responders'=>[]]);
+            if (!$reporter) return $this->response(['state'=>$own,'own_state'=>$own,'responders'=>[],'reporter'=>$reporterFix,'can_share'=>true]);
             $responders = []; $waiting = false; $stale = false;
+            unset($sessions['reporter']);
             $accounts = User::query()->whereIn('id', array_keys($sessions))->get()->keyBy('id');
             foreach ($sessions as $id => $session) {
                 $account = $accounts->get($id);
@@ -116,14 +129,26 @@ class DistressLiveResponderController extends Controller
                     'age_seconds'=>max(0, now()->timestamp - (int) $fix['captured_at'])];
             }
             $state = $responders ? 'live' : ($waiting ? 'waiting' : ($stale ? 'stale' : ($alert->status === 'active' ? 'awaiting' : 'not_sharing')));
-            return $this->response(['state'=>$state,'own_state'=>$own,'responders'=>$responders]);
+            return $this->response(['state'=>$state,'own_state'=>$own,'responders'=>$responders,'can_share'=>$staff || $user->isResident()]);
         });
     }
 
     public function update(Request $request, MobileEmergencyAlert $emergencyAlert): JsonResponse
     {
+        return $this->write($request, $emergencyAlert, false);
+    }
+
+    public function updateReporter(Request $request, MobileEmergencyAlert $emergencyAlert): JsonResponse
+    {
+        return $this->write($request, $emergencyAlert, true);
+    }
+
+    private function write(Request $request, MobileEmergencyAlert $emergencyAlert, bool $reporter): JsonResponse
+    {
         $user = $request->user();
-        abort_unless($user instanceof User && $this->isResponder($user), 403);
+        abort_unless($user instanceof User && ($reporter
+            ? ($user->isResident() && $this->isReporter($user, $emergencyAlert))
+            : $this->isResponder($user)), 403);
         $data = $request->validate([
             'action'=>['required','in:start,position,stop'], 'session'=>['required','uuid'],
             'latitude'=>['required_if:action,position','nullable','numeric','between:-90,90'],
@@ -131,13 +156,15 @@ class DistressLiveResponderController extends Controller
             'accuracy'=>['required_if:action,position','nullable','numeric','between:0,100000'],
             'captured_at'=>['required_if:action,position','nullable','integer','min:1'],
         ]);
-        return DB::transaction(function () use ($user, $emergencyAlert, $data): JsonResponse {
+        return DB::transaction(function () use ($user, $emergencyAlert, $data, $reporter): JsonResponse {
             $alert = MobileEmergencyAlert::query()->lockForUpdate()->findOrFail($emergencyAlert->id);
-            abort_unless($this->isResponder($user) && $this->shareable($alert), 403);
+            abort_unless($this->shareable($alert) && ($reporter
+                ? ($user->isResident() && $this->isReporter($user, $alert))
+                : $this->isResponder($user)), 403);
             if (!in_array($alert->status, ['active','acknowledged'], true)) return $this->response(['state'=>$alert->status === 'resolved' ? 'resolved' : 'awaiting'], 409);
             $key = $this->key($alert);
             $sessions = $this->sessions($alert);
-            $actor = (int) $user->id;
+            $actor = $reporter ? 'reporter' : (int) $user->id;
             $state = $sessions[$actor] ?? null;
             if ($data['action'] === 'start') {
                 // Explicit opt-in per account. A new tab replaces only that account's session.

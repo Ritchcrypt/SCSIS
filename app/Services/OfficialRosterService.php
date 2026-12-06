@@ -8,7 +8,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
-/** Website-only read model. Employee IDs and user IDs are not interchangeable. */
+/** Shared official roster read/write model. Employee IDs and user IDs are not interchangeable. */
 final class OfficialRosterService
 {
     public static function activeOfficials(): Builder
@@ -25,6 +25,16 @@ final class OfficialRosterService
         return DB::table('official_work_duty')->where('on_duty', true)
             ->whereIn('user_id', self::activeOfficials()->select('id'))->count();
     }
+    public function setDuty(int $userId, bool $onDuty, ?int $barangayId): void
+    {
+        $now = now();
+        DB::table('official_work_duty')->upsert([[
+            'user_id' => $userId, 'barangay_id' => $barangayId,
+            'shift' => 'unspecified', 'on_duty' => $onDuty,
+            'created_at' => $now, 'updated_at' => $now,
+        ]], ['user_id'], ['barangay_id', 'on_duty', 'updated_at']);
+    }
+
     public function dutyMap(array $userIds): Collection
     {
         if ($userIds === [] || ! Schema::hasTable('official_work_duty')) {

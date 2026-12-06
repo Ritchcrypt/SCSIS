@@ -27,6 +27,7 @@ class NotificationBellService
 
         $latestNotification = UserNotification::query()
             ->where('user_id', (int) $user->id)
+            ->when($includeAlertTier, fn ($q) => $q->where('type', '<>', 'staff_chat'))
             ->when(
                 Schema::hasColumn('notifications', 'type'),
                 fn ($query) => $query->whereNotIn(
@@ -53,7 +54,7 @@ class NotificationBellService
         if ($includeAlertTier && Schema::hasColumn('notifications', 'web_audio_event')) {
             $audioEvents = UserNotification::query()->where('user_id', (int) $user->id)
                 ->whereNotNull('web_audio_event')->where('web_audio_event_at', '>=', now()->subMinutes(5))
-                ->whereNotIn('type', ['case_created','case_updated','case_deleted'])
+                ->whereNotIn('type', ['case_created','case_updated','case_deleted','staff_chat'])
                 ->orderByDesc('web_audio_event_at')->orderByDesc('id')->limit(100)->get()
                 ->map(fn (UserNotification $n) => [
                     'event' => $n->web_audio_event,
@@ -75,6 +76,43 @@ class NotificationBellService
                 : null,
             'emergency_notification' => $this->formatPulseNotification($latestEmergencyNotification, $includeAlertTier),
         ];
+    }
+
+    /** Authenticated mobile polling fallback. Same event key and tier as FCM. */
+    public function mobileAudioEvents(User $user): array
+    {
+        if (! Schema::hasTable('notifications')
+            || ! Schema::hasColumn('notifications', 'web_audio_event')
+            || ! Schema::hasColumn('notifications', 'web_audio_event_at')) {
+            return [];
+        }
+
+        $push = app(FirebasePushService::class);
+        return UserNotification::query()
+            ->where('user_id', (int) $user->id)
+            ->where('is_read', false)
+            ->whereNotNull('web_audio_event')
+            ->where('web_audio_event', '<>', '')
+            ->where('web_audio_event_at', '>=', now()->subMinutes(5))
+            ->orderByDesc('web_audio_event_at')->orderByDesc('id')
+            ->limit(100)->get()->reverse()->map(function (UserNotification $n) use ($push): ?array {
+                $tier = $push->resolveDeliveryTier($n);
+                if (! in_array($tier, ['critical', 'moderate', 'low'], true)) {
+                    return null;
+                }
+
+                return [
+                    'audio_event' => (string) $n->web_audio_event,
+                    'issued_at_ms' => \Illuminate\Support\Carbon::parse($n->web_audio_event_at)->getTimestampMs(),
+                    'notification_id' => (int) $n->id,
+                    'type' => (string) $n->type,
+                    'source_id' => $n->source_id,
+                    'alert_tier' => $tier,
+                    'audio_suppressed' => '0',
+                    'title' => $n->title ?: 'TabangNow notification',
+                    'body' => $n->message ?: 'You have a new notification.',
+                ];
+            })->filter()->values()->all();
     }
 
     public function forUser(?User $user): array
@@ -101,13 +139,13 @@ class NotificationBellService
     }
 
     /** Website history only; keep the mobile unread-only contract unchanged. */
-    public function forWebsiteUser(?User $user): array
+    public function forWebsiteUser(?User $user, bool $includeStaffChat = false): array
     {
         if (! $user || ! Schema::hasTable('notifications')) {
             return $this->forUser($user);
         }
 
-        $all = $this->latestUnreadNotifications($user, false, false);
+        $all = $this->latestUnreadNotifications($user, false, false, ! $includeStaffChat);
         $unread = $all->filter(fn (UserNotification $notification) => ! $notification->is_read)
             ->unique(fn (UserNotification $notification) => $this->notificationGroupKey($notification))->values();
         $unreadIds = $unread->pluck('id')->flip();
@@ -251,7 +289,7 @@ class NotificationBellService
         ];
     }
 
-    private function latestUnreadNotifications(User $user, bool $unreadOnly = true, bool $group = true): Collection
+    private function latestUnreadNotifications(User $user, bool $unreadOnly = true, bool $group = true, bool $website = false): Collection
     {
         if (! Schema::hasColumn('notifications', 'user_id')) {
             return collect();
@@ -270,6 +308,8 @@ class NotificationBellService
                 ]
             );
         }
+
+        if ($website) $query->where('type', '<>', 'staff_chat');
 
         if ($unreadOnly && Schema::hasColumn('notifications', 'is_read')) {
             $query->where(function ($unreadQuery) {
@@ -343,6 +383,7 @@ class NotificationBellService
             'incident_reported' => 'Incident Report',
             'incident_update' => 'Incident Update',
             'incident_message' => 'Incident Message',
+            'staff_chat' => 'Staff Chat',
             'incident_updated' => 'Incident Update',
             'incident_status_update' => 'Incident Status Update',
             'status_update' => 'Status Update',

@@ -1,6 +1,8 @@
 <div id="{{ $viewerId }}" data-tn-sos-map data-editable="{{ ($viewerEditable ?? false) ? 'true' : 'false' }}" data-placeholder="{{ ($viewerPlaceholder ?? false) ? 'true' : 'false' }}" data-auto-load="{{ ($viewerAutoLoad ?? false) ? 'true' : 'false' }}" data-compact="{{ ($viewerCompact ?? false) ? 'true' : 'false' }}"
-    @if (($viewerShareResponder ?? false) || ($viewerWatchResponder ?? false))
+    @if (($viewerShareResponder ?? false) || ($viewerWatchResponder ?? false) || ($viewerShareReporter ?? false) || ($viewerWatchReporter ?? false))
         data-live-url="{{ route('emergency-alerts.live-responder.show', $viewerLiveAlertId) }}" data-live-csrf="{{ csrf_token() }}"
+        data-live-write-url="{{ ($viewerShareReporter ?? false) ? route('emergency-alerts.live-reporter.update', $viewerLiveAlertId) : route('emergency-alerts.live-responder.update', $viewerLiveAlertId) }}"
+        data-share-reporter="{{ ($viewerShareReporter ?? false) ? 'true' : 'false' }}" data-watch-reporter="{{ ($viewerWatchReporter ?? false) ? 'true' : 'false' }}"
     @endif
     data-latitude="{{ $viewerLatitude ?? '' }}" data-longitude="{{ $viewerLongitude ?? '' }}" data-accuracy="{{ $viewerAccuracy ?? '' }}"
     @if ($viewerLatitude === null || $viewerLongitude === null) hidden @endif
@@ -11,27 +13,27 @@
         <div class="flex flex-wrap gap-2" role="group" aria-label="Location view" title="Opening the map shares coordinates with the map provider. Satellite imagery is recorded, not live.">
             <button type="button" data-sos-mode="map" aria-pressed="false" class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold">Map</button>
             <button type="button" data-sos-mode="satellite" aria-pressed="false" class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold">Satellite</button>
-            @if ($viewerShareResponder ?? false)
-                <button type="button" data-sos-share aria-pressed="false" class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold" title="Share your live location with this SOS reporter until you stop or leave the page">Share live location</button>
+            @if (($viewerShareResponder ?? false) || ($viewerShareReporter ?? false))
+                <button type="button" data-sos-share aria-pressed="false" class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold" title="Share your live location with {{ ($viewerShareReporter ?? false) ? 'responders' : 'this SOS reporter' }} until you stop or leave the page">Share live location</button>
             @endif
-            @if ($viewerTrackResponder ?? false)
-                <button type="button" data-sos-track aria-pressed="false" class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold" title="Track your device on this map; map providers receive tile requests">Start navigation</button>
+            @if (($viewerTrackResponder ?? false) || ($viewerShareReporter ?? false))
+                <button type="button" data-sos-track @if ($viewerShareReporter ?? false) hidden @endif aria-pressed="false" class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold" title="Track your device on this map; map providers receive tile requests">Start navigation</button>
                 <button type="button" data-sos-fit hidden class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold">Show both pins</button>
             @endif
         </div>
-        @if ($viewerTrackResponder ?? false)
+        @if (($viewerTrackResponder ?? false) || ($viewerShareReporter ?? false))
             <div data-sos-nav-panel hidden class="space-y-1 text-sm">
                 <p data-sos-nav-status role="status" aria-live="polite"></p>
                 <p data-sos-nav-distance></p>
                 <p data-sos-nav-legend hidden><span style="color:#dc2626;font-weight:bold">● SOS</span> <span style="color:#2563eb;font-weight:bold">● Your location</span></p>
             </div>
         @endif
-        @if ($viewerShareResponder ?? false)
-            <p data-sos-share-status role="status" class="text-xs">Sharing is off. Only this SOS reporter can see your shared location. Sharing does not change report status.</p>
+        @if (($viewerShareResponder ?? false) || ($viewerShareReporter ?? false))
+            <p data-sos-share-status role="status" class="text-xs">Sharing is off. {{ ($viewerShareReporter ?? false) ? 'DERU and Officials can see your shared location.' : 'Only this SOS reporter can see your shared location.' }} Sharing does not change report status.</p>
         @endif
-        @if ($viewerWatchResponder ?? false)
+        @if (($viewerWatchResponder ?? false) || ($viewerWatchReporter ?? false))
             <div data-sos-live-panel class="space-y-1 text-sm">
-                <p data-sos-live-status role="status">Checking DERU and Official locations…</p>
+                <p data-sos-live-status role="status">{{ ($viewerWatchReporter ?? false) ? 'Checking reporter live location…' : 'Checking DERU and Official locations…' }}</p>
                 <p data-sos-live-distance></p>
                 <button type="button" data-sos-live-fit hidden class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold">Show all pins</button>
             </div>
@@ -64,10 +66,12 @@
     const liveDistance = root.querySelector('[data-sos-live-distance]');
     const liveFit = root.querySelector('[data-sos-live-fit]');
     let shareSession = null, shareGeneration = 0, sharingReady = false, sharePending = false, shareTimer, shareRequest, shareWatchTimer, lastPosition;
+    const shareReporter = root.dataset.shareReporter === 'true';
+    const watchReporter = root.dataset.watchReporter === 'true';
     const liveLayers = new Map();
     let livePollTimer, liveExpiry, liveRequest, liveEnded = false, liveObserver;
     async function shareAction(action, session, extra = {}, keepalive = false, signal = undefined) {
-        const response = await fetch(root.dataset.liveUrl, {method:'POST', credentials:'same-origin', cache:'no-store',
+        const response = await fetch(root.dataset.liveWriteUrl, {method:'POST', credentials:'same-origin', cache:'no-store',
             headers:{'Accept':'application/json','Content-Type':'application/json','X-CSRF-TOKEN':root.dataset.liveCsrf},
             body:JSON.stringify({action,session,...extra}), keepalive, signal});
         if (!response.ok) { const error = new Error('Sharing unavailable'); error.status = response.status; throw error; }
@@ -82,12 +86,13 @@
         shareButton.textContent = 'Share live location'; shareButton.setAttribute('aria-pressed','false');
         shareStatus.textContent = message;
         if (session) shareAction('stop',session,{},true).catch(() => {});
+        if (shareReporter && tracking) stopTracking();
     }
     async function publishPosition() {
         if (!sharingReady || !shareSession || sharePending || document.hidden || !root.isConnected) return;
         const position = lastPosition;
         if (!position || Date.now() - position.timestamp >= 28000) {
-            shareStatus.textContent = 'Waiting for a fresh location. Reporter will not see an outdated pin.';
+            shareStatus.textContent = 'Waiting for a fresh location. An outdated pin will not be shared.';
             const generation = shareGeneration;
             const controller = new AbortController(); shareRequest = controller; sharePending = true;
             const timeout = setTimeout(() => controller.abort(),6500);
@@ -110,7 +115,7 @@
         const timeout = setTimeout(() => controller.abort(), 6500);
         try {
             await shareAction('position',session,{latitude:c.latitude,longitude:c.longitude,accuracy:c.accuracy,captured_at:Math.floor(position.timestamp/1000)},false,controller.signal);
-            if (generation === shareGeneration) shareStatus.textContent = 'Live location shared with the SOS reporter.';
+            if (generation === shareGeneration) shareStatus.textContent = shareReporter ? 'Live location shared with responders.' : 'Live location shared with the SOS reporter.';
         } catch (error) {
             if (generation !== shareGeneration) return;
             if ([401,403,404,409,419].includes(error.status)) { stopTracking('Sharing ended. Reload if the SOS is still open.'); shareStatus.textContent = 'Sharing ended.'; return; }
@@ -170,11 +175,11 @@
     liveFit?.addEventListener('click',fitLive);
     function updateLiveSummary() {
         const count = liveLayers.size;
-        liveStatus.textContent = count ? `${count} responder${count === 1 ? '' : 's'} sharing live location` : 'Responder location update delayed.';
+        liveStatus.textContent = watchReporter ? (count ? 'Reporter sharing live location' : 'Reporter location update delayed.') : (count ? `${count} responder${count === 1 ? '' : 's'} sharing live location` : 'Responder location update delayed.');
         liveDistance.replaceChildren();
         for (const entry of liveLayers.values()) {
             const item = document.createElement('p');
-            item.style.borderLeft = `3px solid ${entry.role === 'DERU' ? '#7c3aed' : '#2563eb'}`; item.style.paddingLeft = '8px';
+            item.style.borderLeft = `3px solid ${entry.role === 'Resident' ? '#059669' : (entry.role === 'DERU' ? '#7c3aed' : '#2563eb')}`; item.style.paddingLeft = '8px';
             item.textContent = `${entry.name} · ${entry.role} · ${entry.distance} straight-line to SOS · ± ${Math.round(entry.accuracy)} m`;
             liveDistance.appendChild(item);
         }
@@ -188,7 +193,7 @@
         for (const row of data) {
             const point = [row.latitude,row.longitude];
             let entry = liveLayers.get(row.id);
-            const color = row.role === 'DERU' ? '#7c3aed' : '#2563eb';
+            const color = row.role === 'Resident' ? '#059669' : (row.role === 'DERU' ? '#7c3aed' : '#2563eb');
             if (!entry) {
                 const tooltip = document.createElement('span'); tooltip.textContent = `${row.role} · ${row.responder_name || 'Responder'}`;
                 entry = {marker:L.circleMarker(point,{radius:9,color:'#fff',weight:3,fillColor:color,fillOpacity:1}).bindTooltip(tooltip).addTo(map)};
@@ -219,14 +224,14 @@
             const timeout = setTimeout(() => controller.abort(),6500), started = Date.now();
             try {
                 const response = await fetch(root.dataset.liveUrl,{headers:{'Accept':'application/json'},credentials:'same-origin',cache:'no-store',signal:controller.signal});
-                if ([401,403,404,419].includes(response.status)) { endLive(); liveStatus.textContent = 'Live location unavailable.'; return; }
+                if ([401,403,404,419].includes(response.status)) { if (shareSession) stopSharing('Live location unavailable.'); if (shareButton) shareButton.disabled = true; endLive(); liveStatus.textContent = 'Live location unavailable.'; return; }
                 if (!response.ok) throw new Error('Connection unavailable');
                 const data = await response.json();
                 if (liveEnded || !root.isConnected) { endLive(); return; }
                 if (document.hidden) throw new Error('Hidden');
-                if (data.state === 'resolved') { endLive(); liveStatus.textContent = 'SOS resolved. Live sharing ended.'; return; }
-                const validRows = () => (Array.isArray(data.responders) ? data.responders : []).map(row=>({...row,age_seconds:Number(row.age_seconds)+(Date.now()-started)/1000})).filter(row=>Number.isInteger(row.id) && row.id>0 && ['DERU','Official'].includes(row.role) && Number.isFinite(row.age_seconds) && row.age_seconds>=0 && row.age_seconds<30 && Number.isFinite(row.latitude) && Math.abs(row.latitude)<=90 && Number.isFinite(row.longitude) && Math.abs(row.longitude)<=180 && Number.isFinite(row.accuracy) && row.accuracy>=0 && row.accuracy<=100000);
-                if (data.state === 'live' && validRows().length) {
+                if (data.state === 'resolved') { if (shareSession) stopSharing('SOS resolved. Live sharing ended.'); if (shareButton) shareButton.disabled = true; endLive(); liveStatus.textContent = 'SOS resolved. Live sharing ended.'; return; }
+                const validRows = () => (watchReporter ? (data.reporter ? [data.reporter] : []) : (Array.isArray(data.responders) ? data.responders : [])).map(row=>({...row,age_seconds:Number(row.age_seconds)+(Date.now()-started)/1000})).filter(row=>Number.isInteger(row.id) && row.id>0 && (watchReporter ? row.role === 'Resident' : ['DERU','Official'].includes(row.role)) && Number.isFinite(row.age_seconds) && row.age_seconds>=0 && row.age_seconds<30 && Number.isFinite(row.latitude) && Math.abs(row.latitude)<=90 && Number.isFinite(row.longitude) && Math.abs(row.longitude)<=180 && Number.isFinite(row.accuracy) && row.accuracy>=0 && row.accuracy<=100000);
+                if (validRows().length && (watchReporter || data.state === 'live')) {
                     if (!map) { activated = true; await render(); }
                     if (!liveEnded && root.isConnected && !document.hidden) {
                         const fresh = validRows();
@@ -234,7 +239,7 @@
                         else { removeLiveLayers(); liveStatus.textContent = 'Responder location or map unavailable. Retrying…'; }
                     }
                 } else {
-                    removeLiveLayers(); liveStatus.textContent = ({awaiting:'Awaiting responder acknowledgment.',not_sharing:'No responder is sharing a live location.',waiting:'Responder has enabled sharing. Waiting for a device fix.',stale:'Responder location update delayed.'})[data.state] || 'Live location unavailable.';
+                    removeLiveLayers(); liveStatus.textContent = watchReporter ? 'Reporter is not sharing a current location.' : ({awaiting:'Awaiting responder acknowledgment.',not_sharing:'No responder is sharing a live location.',waiting:'Responder has enabled sharing. Waiting for a device fix.',stale:'Responder location update delayed.'})[data.state] || 'Live location unavailable.';
                 }
             } catch (_) { if (!liveEnded) { removeLiveLayers(); liveStatus.textContent = 'Live connection interrupted. Reconnecting…'; } }
             finally { clearTimeout(timeout); if (liveRequest === controller) liveRequest = null; }
@@ -252,6 +257,7 @@
         responderMarker = responderAccuracy = directionLine = null;
     }
     function stopTracking(message = '') {
+        tracking = false;
         if (shareSession) stopSharing(message || 'Sharing stopped.');
         lastPosition = null;
         navGeneration++;

@@ -7,6 +7,8 @@
     $residentView = $residentView ?? false;
     $searchName = $searchName ?? '';
     $searchStatus = $searchStatus ?? '';
+    $searchField = $searchField ?? 'all';
+    $searchFields = $searchFields ?? \App\Models\MobileEmergencyAlert::SEARCH_FIELDS;
     $hasFilters = $searchName !== '' || $searchStatus !== '';
     $indexRoute = $residentView ? 'resident.mobile-sos.index' : (auth()->user()->isAdmin() ? 'admin.mobile-sos.index' : 'official.mobile-sos.index');
 @endphp
@@ -45,10 +47,16 @@
             </div>
         </div>
         <form method="GET" action="{{ route($indexRoute) }}" role="search" aria-label="Filter distress signals" class="mt-4 flex flex-wrap items-center gap-2">
-            <input type="search" name="q" value="{{ $searchName }}" maxlength="255" placeholder="Search by name" aria-label="Search by name" class="min-w-0 flex-1 rounded-xl border border-slate-300 px-4 py-2.5 text-sm sm:max-w-sm">
+            <select name="search_field" aria-label="Search field" class="rounded-xl border border-slate-300 px-4 py-2.5 text-sm">
+                @foreach ($searchFields as $key => $label)
+                    <option value="{{ $key }}" @selected($searchField === $key)>{{ $label }}</option>
+                @endforeach
+            </select>
+            <input type="search" name="q" value="{{ $searchName }}" maxlength="255" placeholder="Search distress signals" aria-label="Search distress signals" class="min-w-0 flex-1 rounded-xl border border-slate-300 px-4 py-2.5 text-sm">
             <select name="status" aria-label="Filter by status" class="rounded-xl border border-slate-300 px-4 py-2.5 text-sm" onchange="this.form.requestSubmit()">
                 <option value="" @selected($searchStatus === '')>All statuses</option>
                 <option value="active" @selected($searchStatus === 'active')>Active</option>
+                <option value="acknowledged" @selected($searchStatus === 'acknowledged')>Acknowledged</option>
                 <option value="resolved" @selected($searchStatus === 'resolved')>Resolved</option>
             </select>
             <button type="submit" class="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold">Search</button>
@@ -63,7 +71,7 @@
          data-url="{{ route(auth()->user()->isAdmin() ? 'admin.mobile-sos.index' : 'official.mobile-sos.index', ['sos_pulse' => 1]) }}"
          data-latest="{{ $pulse['latest'] }}" data-active="{{ $pulse['active'] }}">
         <span id="sosLiveText"></span>
-        <a class="ml-2 underline" href="{{ route($indexRoute, array_filter(['q' => $searchName, 'status' => $searchStatus], fn ($value) => $value !== '')) }}">Refresh alerts</a>
+        <a class="ml-2 underline" href="{{ route($indexRoute, array_filter(['q' => $searchName, 'status' => $searchStatus, 'search_field' => $searchField], fn ($value) => $value !== '')) }}">Refresh alerts</a>
     </div>
     @endunless
     <div class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">

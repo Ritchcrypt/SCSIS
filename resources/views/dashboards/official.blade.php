@@ -15,29 +15,8 @@
 
     $criticalIncidents = data_get($summary, 'critical_incidents');
 
-    if (
-        $criticalIncidents === null
-        && class_exists(\App\Models\Incident::class)
-        && \Illuminate\Support\Facades\Schema::hasTable('incidents')
-    ) {
-        $hasPriorityColumn = \Illuminate\Support\Facades\Schema::hasColumn('incidents', 'priority');
-        $hasSeverityColumn = \Illuminate\Support\Facades\Schema::hasColumn('incidents', 'severity');
-
-        if ($hasPriorityColumn || $hasSeverityColumn) {
-            $criticalIncidents = \App\Models\Incident::query()
-                ->where(function ($query) use ($hasPriorityColumn, $hasSeverityColumn) {
-                    if ($hasPriorityColumn) {
-                        $query->where('priority', 'critical');
-                    }
-
-                    if ($hasSeverityColumn) {
-                        $query->orWhere('severity', 'critical');
-                    }
-                })
-                ->count();
-        } else {
-            $criticalIncidents = 0;
-        }
+    if ($criticalIncidents === null) {
+        $criticalIncidents = \App\Models\Incident::query()->activeCritical()->count();
     }
 
     $criticalIncidents = (int) $criticalIncidents;
@@ -84,7 +63,7 @@
         </p>
 
         <p class="mt-2 text-sm font-medium text-slate-600">
-            Critical
+            Active Critical Incidents
         </p>
     </a>
 
@@ -98,7 +77,7 @@
         </p>
 
         <p class="mt-2 text-sm font-medium text-slate-600">
-            Resolved
+            Resolved Incidents
         </p>
     </a>
 
@@ -210,7 +189,7 @@
                                             @else text-blue-600
                                             @endif
                                         ">
-                                            {{ ucfirst(str_replace('_', ' ', $normalizedStatus)) }}
+                                            {{ ucfirst(str_replace('_', ' ', \App\Models\Status::displayName($normalizedStatus))) }}
                                         </span>
                                         ·
                                         {{ $reportedAgo }}

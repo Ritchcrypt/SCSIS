@@ -41,8 +41,7 @@ final class OfficialOperationsController extends Controller
     {
         $this->authorizeOfficial($request);
         $data = $request->validate(['on_duty' => ['required', 'boolean'], 'barangay_id' => ['nullable', 'integer', Rule::exists('barangays','id')->where(fn ($q) => $q->whereIn('barangay_name', DaoBarangays::names()))]]);
-        $now = now();
-        DB::table('official_work_duty')->upsert([['user_id' => $request->user()->id, 'barangay_id' => $data['barangay_id'] ?? null, 'shift' => 'unspecified', 'on_duty' => (bool) $data['on_duty'], 'created_at' => $now, 'updated_at' => $now]], ['user_id'], ['barangay_id', 'on_duty', 'updated_at']);
+        app(OfficialRosterService::class)->setDuty((int) $request->user()->id, (bool) $data['on_duty'], isset($data['barangay_id']) ? (int) $data['barangay_id'] : null);
         $this->recordOperationalActivity('official_roster.duty_updated', 'official_roster', 'Official duty status updated.', $data, $request);
         return back()->with('success', 'Duty status updated.');
     }
