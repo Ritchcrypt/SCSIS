@@ -2,10 +2,7 @@
 
 namespace App\Services;
 
-use App\Models\Announcement;
-use App\Models\Incident;
 use App\Models\MobilePushToken;
-use App\Models\TanodTask;
 use App\Models\UserNotification;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Cache;
@@ -115,9 +112,7 @@ class FirebasePushService
     ): Response {
         $type = strtolower(trim((string) ($notification->type ?? 'notification')));
         $androidPresentation = $this->deliveryPresentation($type, $alertTier);
-        // Flutter has an established Code Red type policy that takes precedence
-        // over the database-derived alert tier (for example announcements).
-        // The delivery priority and TTL must agree with the selected channel.
+        // Delivery priority and TTL follow the shared, resolved channel.
         $deliveryTier = match ($androidPresentation['channel_id']) {
             'tabangnow_notifications_v4' => 'critical',
             'tabangnow_moderate_v2' => 'moderate',
@@ -152,8 +147,9 @@ class FirebasePushService
                 'source_id' => $notification->source_id !== null
                     ? (string) $notification->source_id
                     : '',
-                'alert_tier' => $alertTier,
-                'audio_suppressed' => $alertTier === 'silent' ? '1' : '0',
+                'alert_tier' => $deliveryTier,
+                'audio_policy' => '2',
+                'audio_suppressed' => $deliveryTier === 'silent' ? '1' : '0',
                 'audio_event' => (string) ($notification->web_audio_event ?? ''),
                 'title' => Str::limit($title, 120, ''),
                 'body' => Str::limit($body, 900, ''),
@@ -194,34 +190,16 @@ class FirebasePushService
      */
     private function androidPresentation(string $type, string $alertTier): array
     {
-        // Match Flutter's established Code Red types. Do not introduce new
-        // emergency categories or modify the existing sound files/channels.
-        $codeRedTypes = [
-            'announcement', 'calamity', 'mobile_emergency',
-            'mobile_emergency_acknowledged', 'mobile_emergency_resolved',
-            'emergency', 'incident', 'incident_reported',
-            'incident_message', 'incident_update', 'incident_updated',
-            'incident_status_update', 'assigned_incident', 'incident_assigned',
-            'new_assigned_incident', 'dispatch', 'escalation',
-            'tanod_alert', 'tanod_task', 'tanod_task_assigned',
-            'task_assigned', 'tanod_task_update', 'tanod_task_response',
-            'task_update',
-        ];
-
-        if (in_array($type, $codeRedTypes, true)) {
-            return [
-                'channel_id' => 'tabangnow_notifications_v4',
-                'sound' => 'tabangnow_notification_v4',
-            ];
-        }
-
-        // Match Flutter: a legacy `critical` alert tier on any other type
-        // becomes MODERATE, never a new Code Red alert category.
-        if ($alertTier === 'critical') {
-            $alertTier = 'moderate';
-        }
+        $type = strtolower(trim($type));
+        $alertTier = $alertTier === 'silent'
+            ? 'silent'
+            : (self::operationalTier($type) ?? ($alertTier === 'critical' ? 'moderate' : $alertTier));
 
         return match ($alertTier) {
+            'critical' => [
+                'channel_id' => 'tabangnow_notifications_v4',
+                'sound' => 'tabangnow_notification_v4',
+            ],
             'moderate' => [
                 'channel_id' => 'tabangnow_moderate_v2',
                 'sound' => 'tabangnow_moderate_v1',
@@ -234,265 +212,54 @@ class FirebasePushService
         };
     }
 
-    /** Match the existing recipient-only website policy, including self-SOS receipts. */
+    /** Recipient-only delivery; sender receipts remain silent. */
     public function resolveDeliveryTier(UserNotification $notification): string
     {
-        return WebsiteAudioDelivery::tier($notification);
+        $tier = WebsiteAudioDelivery::tier($notification);
+        // Known event classes follow the operational policy, not a stale
+        // severity-based tier stored before this correction. Unknown event
+        // classes retain their original issued tier when available.
+        if ($tier === 'silent' || self::operationalTier((string) $notification->type) !== null
+            || !$notification->exists || !$notification->web_audio_event) {
+            return $tier;
+        }
+        $stored = WebsiteAudioDelivery::storedTier($notification);
+        return $stored === 'critical' ? 'moderate' : ($stored ?? $tier);
     }
 
     private function deliveryPresentation(string $type, string $tier): array
     {
-        // Explicit suppression wins over a normally Code Red event type.
-        return $tier === 'silent'
-            ? ['channel_id' => 'tabangnow_silent_v1']
-            : $this->androidPresentation($type, $tier);
+        return $this->androidPresentation($type, $tier);
+    }
+
+    /** Shared event policy for API, stored browser events and Android transport. */
+    public static function operationalTier(string $type): ?string
+    {
+        return match (strtolower(trim($type))) {
+            'announcement', 'calamity', 'mobile_emergency', 'emergency',
+            'incident', 'incident_reported', 'incident_message',
+            'assigned_incident', 'incident_assigned', 'new_assigned_incident',
+            'dispatch', 'escalation' => 'critical',
+            'staff_chat', 'incident_update', 'incident_updated', 'incident_status_update',
+            'mobile_emergency_acknowledged', 'tanod_alert', 'tanod_task',
+            'tanod_task_assigned', 'task_assigned' => 'moderate',
+            'mobile_emergency_resolved', 'status_update', 'resolved',
+            'tanod_task_update', 'tanod_task_response', 'task_update' => 'low',
+            'mobile_emergency_received', 'case_created', 'case_updated', 'case_deleted',
+            'system' => 'silent',
+            default => null,
+        };
     }
 
     public function resolveAlertTier(UserNotification $notification): string
     {
         $type = strtolower(trim((string) ($notification->type ?? 'notification')));
-        $sourceId = $notification->source_id !== null
-            ? (int) $notification->source_id
-            : null;
 
-        // Shared Android Code Red policy. Actionable events in these modules
-        // must ring even when an incident/announcement has routine priority.
-        // Own receipts remain silent; SOS acknowledgement/resolution recipient
-        // notifications use Code Red per current operational policy.
-        if (in_array($type, [
-            'announcement',
-            'calamity',
-            'mobile_emergency',
-            'mobile_emergency_acknowledged',
-            'mobile_emergency_resolved',
-            'emergency',
-            'incident',
-            'incident_reported',
-            'incident_message',
-            'incident_update',
-            'incident_updated',
-            'incident_status_update',
-            'assigned_incident',
-            'incident_assigned',
-            'new_assigned_incident',
-            'dispatch',
-            'escalation',
-            'tanod_alert',
-            'tanod_task',
-            'tanod_task_assigned',
-            'task_assigned',
-            'tanod_task_update',
-            'tanod_task_response',
-            'task_update',
-        ], true)) {
-            return 'critical';
-        }
-
-        if (in_array($type, [
-            'case_created',
-            'case_updated',
-            'case_deleted',
-            'system',
-        ], true)) {
-            return 'silent';
-        }
-
-        if ($type === 'announcement') {
-            return $this->announcementAlertTier($sourceId);
-        }
-
-        if (in_array($type, [
-            'incident',
-            'incident_reported',
-        ], true)) {
-            return $this->reportedIncidentAlertTier($sourceId);
-        }
-
-        if (in_array($type, [
-            'assigned_incident',
-            'incident_assigned',
-            'new_assigned_incident',
-            'dispatch',
-            'escalation',
-        ], true)) {
-            return $this->incidentActionAlertTier($sourceId);
-        }
-
-        if (in_array($type, [
-            'tanod_task',
-            'tanod_task_assigned',
-            'task_assigned',
-        ], true)) {
-            return 'critical';
-        }
-
-        // Incident conversation messages use the existing Flutter Code Red
-        // channel. Keep the API alert_tier aligned with that established policy.
-        if ($type === 'incident_message') {
-            return 'critical';
-        }
-
-        if (in_array($type, [
-            'user_registration',
-            'resident_complaint',
-            'incident_message',
-            'tanod_alert',
-            'community_problem',
-            'account_deactivated',
-        ], true)) {
-            return 'moderate';
-        }
-
-        if (in_array($type, [
-            'incident_update',
-            'incident_updated',
-            'incident_status_update',
-            'status_update',
-            'resolved',
-            'mobile_emergency_received',
-            'resident_complaint_update',
-            'resident_complaint_status_update',
-            'resident_complaint_proof',
-            'resident_complaint_deleted',
-            'account_activated',
-            'tanod_task_update',
-            'tanod_task_response',
-            'task_update',
-            'community',
-        ], true)) {
-            return 'low';
-        }
-
-        /*
-         * Unknown future notification types default to LOW instead of CRITICAL.
-         * This prevents a new informational workflow from accidentally
-         * triggering the persistent Code Red alarm.
-         */
-        return 'low';
-    }
-
-    private function reportedIncidentAlertTier(?int $sourceId): string
-    {
-        $priority = $this->incidentPriority($sourceId);
-
-        return match ($priority) {
-            'critical', 'urgent', 'emergency' => 'critical',
-            'low' => 'low',
-            default => 'moderate',
+        return self::operationalTier($type) ?? match ($type) {
+            'user_registration', 'resident_complaint', 'community_problem',
+            'account_deactivated' => 'moderate',
+            default => 'low',
         };
-    }
-
-    private function incidentActionAlertTier(?int $sourceId): string
-    {
-        $priority = $this->incidentPriority($sourceId);
-
-        return in_array($priority, ['critical', 'urgent', 'emergency'], true)
-            ? 'critical'
-            : 'moderate';
-    }
-
-    private function incidentPriority(?int $sourceId): string
-    {
-        if (! $sourceId) {
-            return '';
-        }
-
-        try {
-            return strtolower(trim((string) Incident::query()
-                ->whereKey($sourceId)
-                ->value('priority')));
-        } catch (Throwable $exception) {
-            Log::debug('Notification incident tier lookup failed.', [
-                'source_id' => $sourceId,
-                'error' => $exception->getMessage(),
-            ]);
-
-            return '';
-        }
-    }
-
-    private function tanodTaskAlertTier(?int $sourceId): string
-    {
-        if (! $sourceId) {
-            return 'moderate';
-        }
-
-        try {
-            $task = TanodTask::query()
-                ->whereKey($sourceId)
-                ->first(['priority', 'incident_id']);
-
-            if (! $task) {
-                return 'moderate';
-            }
-
-            if (
-                $task->incident_id
-                && in_array(
-                    $this->incidentPriority((int) $task->incident_id),
-                    ['critical', 'urgent', 'emergency'],
-                    true
-                )
-            ) {
-                return 'critical';
-            }
-
-            return strtolower(trim((string) $task->priority)) === 'low'
-                ? 'low'
-                : 'moderate';
-        } catch (Throwable $exception) {
-            Log::debug('Notification tanod task tier lookup failed.', [
-                'source_id' => $sourceId,
-                'error' => $exception->getMessage(),
-            ]);
-
-            return 'moderate';
-        }
-    }
-
-    private function announcementAlertTier(?int $sourceId): string
-    {
-        if (! $sourceId) {
-            return 'low';
-        }
-
-        try {
-            $announcement = Announcement::query()
-                ->whereKey($sourceId)
-                ->first([
-                    'category',
-                    'priority',
-                    'activate_calamity_mode',
-                ]);
-
-            if (! $announcement) {
-                return 'low';
-            }
-
-            $category = strtolower(trim((string) $announcement->category));
-            $priority = strtolower(trim((string) $announcement->priority));
-
-            if (
-                (bool) $announcement->activate_calamity_mode
-                || in_array($category, ['emergency', 'calamity'], true)
-                || $priority === 'emergency'
-            ) {
-                return 'critical';
-            }
-
-            if (in_array($priority, ['important', 'urgent'], true)) {
-                return 'moderate';
-            }
-
-            return 'low';
-        } catch (Throwable $exception) {
-            Log::debug('Notification announcement tier lookup failed.', [
-                'source_id' => $sourceId,
-                'error' => $exception->getMessage(),
-            ]);
-
-            return 'low';
-        }
     }
 
     private function isUnregisteredResponse(Response $response): bool

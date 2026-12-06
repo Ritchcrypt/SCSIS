@@ -67,7 +67,7 @@ final class WebsiteAudioPresenceSidebarTest extends TestCase
         $id=$this->actingAs($sender)->postJson(route('staff-chat.send',$recipient->id),$body)->assertCreated()->json('message.id');
         $this->postJson(route('staff-chat.send',$recipient->id),$body)->assertOk();
         $this->getJson(route('notifications.pulse'))->assertOk()->assertJsonCount(0,'data.audio_delivery_events');
-        $this->actingAs($recipient)->getJson(route('notifications.pulse'))->assertOk()->assertJsonCount(1,'data.audio_delivery_events')->assertJsonPath('data.audio_delivery_events.0.channel','chat')->assertJsonPath('data.audio_delivery_events.0.tier','low');
+        $this->actingAs($recipient)->getJson(route('notifications.pulse'))->assertOk()->assertJsonCount(1,'data.audio_delivery_events')->assertJsonPath('data.audio_delivery_events.0.channel','chat')->assertJsonPath('data.audio_delivery_events.0.tier','moderate');
         $this->postJson(route('staff-chat.read',$sender->id),['first_id'=>$id,'last_id'=>$id])->assertOk();
         $this->getJson(route('notifications.pulse'))->assertOk()->assertJsonCount(1,'data.audio_delivery_events');
         // Reverse direction: the former recipient becomes the sender.

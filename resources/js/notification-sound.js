@@ -59,6 +59,7 @@
     }
     const sameAccount = () => !stopped && meta('notification-user-id') === userId && meta('notification-audio-scope') === scope;
     const localForeground = () => !document.hidden && document.hasFocus();
+    const anotherTabFocused = () => !localForeground() && Number(load(focusKey,{}).until)>Date.now();
     const foreground = () => localForeground() || Number(load(focusKey,{}).until)>Date.now();
     function publishFocus(){
         if(!sameAccount())return;
@@ -153,18 +154,18 @@
         finally{if(active===session)active=null;}
     }
     async function flush(){
-        if(flushing||!sameAccount()||paused||Date.now()<retryAt||(permissionBlocked&&!audioReady&&!foreground()))return;
+        if(flushing||!sameAccount()||paused||anotherTabFocused()||Date.now()<retryAt||(permissionBlocked&&!audioReady&&!foreground()))return;
         const item=[...pending.values()].filter(x=>eligible(x)&&Date.now()>=Math.max(x.retryAt||0,repeatDue(x.event))).sort((a,b)=>Number(!!repeatDue(a.event))-Number(!!repeatDue(b.event))||a.issued_at_ms-b.issued_at_ms||rank[b.tier]-rank[a.tier])[0];
         if(!item)return;
         flushing=true;
         let advanced=false;
         const run=async()=>{
             // Another tab may have played the event while this tab waited for the audio lock.
-            if(!eligible(item)||repeatDue(item.event)>Date.now())return;
+            if(!eligible(item)||anotherTabFocused()||repeatDue(item.event)>Date.now())return;
             if(foreground()&&list(backgroundKey).includes(item.event)){remember(item.event);advanced=true;return;}
             const complete=await play(item);
             if(complete&&eligible(item)){
-                if(!foreground()){item.retryAt=Date.now()+REPEAT_MS;setRepeat(item.event,item.retryAt);}
+                if(!foreground()&&item.tier==='critical'){item.retryAt=Date.now()+REPEAT_MS;setRepeat(item.event,item.retryAt);}
                 else remember(item.event);
                 advanced=true;
             }else if(eligible(item))item.retryAt=Date.now()+1000;
@@ -192,6 +193,8 @@
         // An unplayed alert still gets its first audible delivery.
         const heard=new Set([...backgroundHeard,...list(backgroundKey)]);
         for(const id of heard)remember(id);
+        // Resume the context following navigation/focus; normal interaction also unlocks it.
+        void unlockAudio();
         if(active&&heard.has(active.item.event))stopActive();
         wake();
     }
@@ -215,7 +218,7 @@
             const merged=new Map((queue||[]).map(x=>[x.event,x]));
             for(const x of current||[]){
                 if(x.tier==='silent')merged.delete(x.event);
-                else merged.set(x.event,{...x,subject_id:x.id,issued_at_ms:Number(x.issued_at_ms)});
+                else merged.set(x.event,{...(merged.get(x.event)||{}),...x,subject_id:x.id,issued_at_ms:Number(x.issued_at_ms)});
             }
             const events=queue||current?[...merged.values()]:null;
             const signature=JSON.stringify([data.latest_notification_id,data.latest_emergency_notification_id,data.notification?.message,data.emergency_notification?.message,events?.map(x=>x.event)]);
@@ -274,7 +277,11 @@
             await preview.play();
             button.title='Code Red preview playing';
             console.info('[TabangNow Audio] local preview started');
-            await new Promise(resolve=>setTimeout(resolve,4000));
+            await new Promise(resolve=>{
+                const timer=setTimeout(done,20000);
+                function done(){clearTimeout(timer);preview.removeEventListener('ended',done);resolve();}
+                preview.addEventListener('ended',done,{once:true});
+            });
         }catch(error){
             button.title='Sound blocked or unavailable';
             console.warn('[TabangNow Audio] preview failed:',error?.name||'Error');
@@ -291,7 +298,7 @@
     window.addEventListener('pagehide',()=>{if(load(focusKey,{}).owner===tabId)save(focusKey,{});paused=true;stopTransport();stopActive();});
     window.addEventListener('pageshow',e=>{if(e.persisted&&!stopped){paused=false;start();enterWebsite();}});
     document.addEventListener('livewire:navigated',()=>{if(!sameAccount())stop();else{enterWebsite();}});
-    function start(){startTransport();if(foreground())enterWebsite();}
+    function start(){startTransport();if(localForeground())enterWebsite();else void unlockAudio();}
     window.addEventListener('online',wake);
     document.addEventListener('freeze',()=>{if(load(focusKey,{}).owner===tabId)save(focusKey,{});paused=true;stopTransport();stopActive();});
     document.addEventListener('resume',()=>{if(!stopped&&paused){paused=false;start();}});

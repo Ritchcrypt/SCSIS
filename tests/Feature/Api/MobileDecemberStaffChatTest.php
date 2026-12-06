@@ -38,7 +38,7 @@ class MobileDecemberStaffChatTest extends TestCase
         $this->assertSame($official->id,(int)$notification->user_id);
         $this->assertSame($id,(int)$notification->source_id);
         $this->assertStringNotContainsString('Coordinate response',$notification->message);
-        $this->assertSame('low',app(\App\Services\FirebasePushService::class)->resolveDeliveryTier($notification));
+        $this->assertSame('moderate',app(\App\Services\FirebasePushService::class)->resolveDeliveryTier($notification));
         $this->assertDatabaseMissing('website_audio_deliveries',['user_id'=>$official->id,'channel'=>'ordinary','subject_id'=>$notification->id]);
         Sanctum::actingAs($dao,['mobile']);
         $this->postJson("/api/v1/notifications/{$notification->id}/open")->assertForbidden();

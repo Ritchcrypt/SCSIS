@@ -14,17 +14,22 @@ class FirebaseCodeRedTransportTest extends TestCase
     public function test_code_red_events_use_data_only_high_priority_delivery_for_repeating_alarm(): void
     {
         foreach ([
-            'announcement', 'calamity', 'mobile_emergency', 'emergency',
-            'incident', 'incident_reported', 'incident_message',
-            'incident_update', 'incident_updated', 'incident_status_update',
-            'assigned_incident', 'incident_assigned', 'new_assigned_incident',
-            'dispatch', 'escalation', 'tanod_alert', 'tanod_task',
-            'tanod_task_assigned', 'task_assigned', 'tanod_task_update',
-            'tanod_task_response', 'task_update',
+            'announcement',
+            'calamity',
+            'mobile_emergency',
+            'emergency',
+            'incident',
+            'incident_reported',
+            'incident_message',
+            'assigned_incident',
+            'incident_assigned',
+            'new_assigned_incident',
+            'dispatch',
+            'escalation',
         ] as $type) {
             // Data-only reaches Flutter's Android background handler; an
             // auto-rendered notification would bypass repeating Code Red.
-            $message = $this->sendMessage($type, 'critical');
+            $message = $this->sendMessage($type, 'low');
             self::assertArrayNotHasKey('notification', $message, $type);
             self::assertArrayNotHasKey('notification', $message['android'], $type);
             self::assertSame('high', $message['android']['priority'], $type);
@@ -42,7 +47,10 @@ class FirebaseCodeRedTransportTest extends TestCase
         foreach ([
             ['resident_complaint', 'moderate', '3600s'],
             ['account_activated', 'low', '86400s'],
-            ['staff_chat', 'low', '86400s'],
+            ['staff_chat', 'moderate', '3600s'],
+            ['incident_status_update', 'moderate', '3600s'],
+            ['mobile_emergency_acknowledged', 'moderate', '3600s'],
+            ['mobile_emergency_resolved', 'low', '86400s'],
         ] as [$type, $tier, $ttl]) {
             $message = $this->sendMessage($type, $tier);
             $this->assertAudibleDataOnly($message, $type, $tier, $ttl);
@@ -70,9 +78,8 @@ class FirebaseCodeRedTransportTest extends TestCase
     {
         $message = $this->sendMessage('resident_complaint', 'critical');
 
-        // The moderate TTL and channel classification must be preserved even
-        // though the legacy tier travels in the data for Flutter to normalize.
-        $this->assertAudibleDataOnly($message, 'resident_complaint', 'critical', '3600s');
+        // The moderate TTL and wire tier must agree with the selected channel.
+        $this->assertAudibleDataOnly($message, 'resident_complaint', 'moderate', '3600s');
         $method = new ReflectionMethod(FirebasePushService::class, 'deliveryPresentation');
         $method->setAccessible(true);
         self::assertSame([

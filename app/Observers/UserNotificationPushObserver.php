@@ -39,6 +39,7 @@ class UserNotificationPushObserver implements ShouldHandleEventsAfterCommit
             'title',
             'message',
             'is_read',
+            'web_audio_event',
         ])) {
             return;
         }

@@ -253,7 +253,7 @@ final class StaffChatController extends Controller
         try {
             $row = DB::transaction(function () use ($values, $actor, $peer) {
                 $id = DB::table(self::TABLE)->insertGetId($values);
-                \App\Services\WebsiteAudioDelivery::emit($peer, (int) $actor->id, 'low', 'chat', null, (int) $id);
+                \App\Services\WebsiteAudioDelivery::emit($peer, (int) $actor->id, 'moderate', 'chat', null, (int) $id);
                 // The existing notification observer delivers after commit. No message text on the lock screen.
                 \App\Models\UserNotification::query()->create([
                     'user_id' => $peer, 'type' => 'staff_chat', 'source_id' => $id,

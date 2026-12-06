@@ -60,7 +60,7 @@ class NotificationBellService
                     'event' => $n->web_audio_event,
                     'id' => (int) $n->id,
                     'issued_at_ms' => \Illuminate\Support\Carbon::parse($n->web_audio_event_at)->getTimestampMs(),
-                    'tier' => WebsiteAudioDelivery::tier($n),
+                    'tier' => app(FirebasePushService::class)->resolveDeliveryTier($n),
                     'channel' => $n->type === 'mobile_emergency' ? 'emergency' : 'ordinary',
                 ])->values();
         }
@@ -88,7 +88,7 @@ class NotificationBellService
         }
 
         $push = app(FirebasePushService::class);
-        return UserNotification::query()
+        $events = UserNotification::query()
             ->where('user_id', (int) $user->id)
             // A website read is not proof that a phone played an ordinary alert.
             // Keep chat read-sensitive: opening a conversation acknowledges its messages.
@@ -112,11 +112,38 @@ class NotificationBellService
                     'type' => (string) $n->type,
                     'source_id' => $n->source_id,
                     'alert_tier' => $tier,
+                    'audio_policy' => '2',
                     'audio_suppressed' => '0',
                     'title' => $n->title ?: 'TabangNow notification',
                     'body' => $n->message ?: 'You have a new notification.',
                 ];
-            })->filter()->values()->all();
+            })->filter()->values();
+
+        if ($independentRead) {
+            // updateOrCreate may issue multiple events for one bell row before
+            // the next mobile poll. Include only earlier, still-owned deliveries.
+            // The latest row supplies the current notification target/content;
+            // the retained event supplies its original UUID and sound tier.
+            $earlier = collect(WebsiteAudioDelivery::recent((int) $user->id) ?? [])
+                ->filter(fn ($event) => in_array($event['channel'], ['ordinary', 'emergency'], true)
+                    && $event['issued_at_ms'] >= now()->getTimestampMs() - 300000);
+            $rows = UserNotification::query()->where('user_id', (int) $user->id)
+                ->whereIn('id', $earlier->pluck('subject_id')->unique()->values())->get()->keyBy('id');
+            foreach ($earlier as $event) {
+                $n = $rows->get($event['subject_id']);
+                if (!$n || $n->type === 'staff_chat' || $n->type === 'mobile_emergency_received'
+                    || (string) $n->web_audio_event === $event['event']) continue;
+                $events->push([
+                    'audio_event' => $event['event'], 'issued_at_ms' => $event['issued_at_ms'],
+                    'notification_id' => (int) $n->id, 'type' => (string) $n->type,
+                    'source_id' => $n->source_id, 'alert_tier' => $event['tier'], 'audio_policy' => '2',
+                    'audio_retained' => '1',
+                    'audio_suppressed' => '0', 'title' => $n->title ?: 'TabangNow notification',
+                    'body' => $n->message ?: 'You have a new notification.',
+                ]);
+            }
+        }
+        return $events->unique('audio_event')->sortBy('issued_at_ms')->values()->all();
     }
 
     public function forUser(?User $user): array
@@ -278,7 +305,7 @@ class NotificationBellService
         }
 
         return [
-            ...($includeAlertTier ? ['alert_tier' => WebsiteAudioDelivery::tier($notification)] : []),
+            ...($includeAlertTier ? ['alert_tier' => app(FirebasePushService::class)->resolveDeliveryTier($notification)] : []),
             'id' => (int) $notification->id,
             'type' => strtolower(trim((string) ($notification->type ?? 'notification'))),
             'source_id' => $notification->source_id !== null

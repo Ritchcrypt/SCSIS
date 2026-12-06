@@ -15,6 +15,65 @@ class MobileDecemberNotificationAudioTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_persisted_announcement_and_incident_use_code_red_independent_of_severity(): void
+    {
+        $this->seed(\Database\Seeders\FoundationSeeder::class);
+        $actor = User::factory()->create(['role'=>'admin','is_active'=>true,'status'=>true]);
+        $recipient = User::factory()->create(['role'=>'official','is_active'=>true,'status'=>true]);
+        $service = app(FirebasePushService::class);
+        foreach (['normal'=>'critical', 'important'=>'critical', 'emergency'=>'critical'] as $priority => $expected) {
+            $announcement = \App\Models\Announcement::query()->create([
+                'title'=>'Audio test', 'content'=>'Audio test', 'category'=>'general', 'priority'=>$priority,
+                'audience'=>'everyone', 'is_active'=>true, 'activate_calamity_mode'=>false, 'posted_by'=>$actor->id, 'published_at'=>now(),
+            ]);
+            $notification = UserNotification::query()->create([
+                'user_id'=>$recipient->id,'type'=>'announcement','source_id'=>$announcement->id,
+                'title'=>'Announcement','message'=>'Audio test','is_read'=>false,
+            ]);
+            $this->assertSame($expected, $service->resolveDeliveryTier($notification));
+            $web = collect(\App\Services\WebsiteAudioDelivery::recent($recipient->id))->keyBy('event');
+            $this->assertSame($expected, $web[$notification->web_audio_event]['tier']);
+            $phone = collect(app(\App\Services\NotificationBellService::class)->mobileAudioEvents($recipient, true))->keyBy('audio_event');
+            $this->assertSame($expected, $phone[$notification->web_audio_event]['alert_tier']);
+            $this->assertSame('2', $phone[$notification->web_audio_event]['audio_policy']);
+        }
+        $category = \App\Models\IncidentCategory::query()->firstOrFail();
+        $status = \App\Models\Status::query()->firstOrFail();
+        foreach (['low'=>'critical','moderate'=>'critical','critical'=>'critical'] as $priority => $expected) {
+            $incident = \App\Models\Incident::query()->create([
+                'category_id'=>$category->id,'status_id'=>$status->id,'title'=>'Audio test', 'incident_title'=>'Audio test',
+                'description'=>'Audio test','priority'=>$priority,'severity_needs_assessment'=>false,'reporter_id'=>$recipient->id,
+            ]);
+            $notification = new UserNotification();
+            $notification->forceFill(['type'=>'incident_message','source_id'=>$incident->id,'user_id'=>$recipient->id,'web_audio_actor_id'=>$actor->id]);
+            $this->assertSame($expected,$service->resolveDeliveryTier($notification));
+            $incident->update(['severity_needs_assessment'=>true]);
+            $this->assertSame('critical', $service->resolveDeliveryTier($notification));
+            $notification->type = 'incident_status_update';
+            $this->assertSame('moderate', $service->resolveDeliveryTier($notification));
+        }
+    }
+
+    public function test_reused_notification_row_preserves_two_mobile_event_keys(): void
+    {
+        $recipient = User::factory()->create(['role'=>'official','is_active'=>true,'status'=>true]);
+        $notification = UserNotification::query()->create([
+            'user_id'=>$recipient->id,'type'=>'announcement','source_id'=>123456,
+            'title'=>'First','message'=>'First event','is_read'=>false,
+        ]);
+        $first = $notification->web_audio_event;
+        $notification->update(['type'=>'incident_status_update','title'=>'Second','message'=>'Second event']);
+        $second = $notification->web_audio_event;
+        $this->assertNotSame($first,$second);
+        $events = collect(app(\App\Services\NotificationBellService::class)->mobileAudioEvents($recipient, true))->keyBy('audio_event');
+        $this->assertTrue($events->has($first));
+        $this->assertTrue($events->has($second));
+        $this->assertSame('1', $events[$first]['audio_retained']);
+        $this->assertSame('critical', $events[$first]['alert_tier']);
+        $this->assertArrayNotHasKey('audio_retained', $events[$second]);
+        $this->assertSame('moderate', $events[$second]['alert_tier']);
+    }
+
     public function test_sender_is_silent_and_recipient_still_rings(): void
     {
         $actor = User::factory()->create(['role'=>'admin', 'is_active'=>true, 'status'=>true]);
@@ -91,7 +150,7 @@ class MobileDecemberNotificationAudioTest extends TestCase
         $this->assertSame($message->web_audio_event, $events[$message->id]['audio_event']);
         $this->assertSame('critical', $events[$message->id]['alert_tier']);
         $this->assertSame($chat->web_audio_event, $events[$chat->id]['audio_event']);
-        $this->assertSame('low', $events[$chat->id]['alert_tier']);
+        $this->assertSame('moderate', $events[$chat->id]['alert_tier']);
         $this->assertGreaterThan(0, $response->json('data.audio_server_time_ms'));
         // A website read must not erase a new ordinary phone delivery. Legacy clients retain the unread contract.
         $readChat = $make($recipient, 'staff_chat', $actor, 0, true);
