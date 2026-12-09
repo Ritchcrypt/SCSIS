@@ -110,6 +110,10 @@
             const random = Array.from(window.crypto.getRandomValues(new Uint8Array(slot[1].length / 2)), b => b.toString(16).padStart(2, '0')).join('');
             url.hostname = `tn-account-${random}${slot[2]}`;
             link.href = url.href;
+        } else if (url.origin === window.location.origin && /^\/__tn_account\/[0-9a-f]{32}\/login$/.test(url.pathname) && window.crypto?.getRandomValues) {
+            const random = Array.from(window.crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+            url.pathname = `/__tn_account/${random}/login`;
+            link.href = url.href;
         }
         // The native link opens the new tab, without a JavaScript popup.
         menu.open = false;

@@ -9,6 +9,9 @@ final class LocalAccountTabs
 {
     public static function loginUrl(Request $request): ?string
     {
+        if (\App\Http\Middleware\MountWebsiteAccountSlot::enabled($request)) {
+            return $request->getSchemeAndHttpHost().'/__tn_account/'.bin2hex(random_bytes(16)).'/login';
+        }
         if (filled(config('session.domain'))
             || config('session.path') !== '/'
             || ! config('session.http_only')) {
