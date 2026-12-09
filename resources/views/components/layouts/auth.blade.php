@@ -518,20 +518,43 @@
 
 
 
-/* Keep validation repaint work local to the municipal authentication forms. */
-body.tn21-auth--municipal .tn21-card {
+/* Keep public authentication repaint work independent of validation layout. */
+body.tn21-auth .tn21-background {
+    position: fixed;
+    inset: 0;
+    contain: layout paint;
+    pointer-events: none;
+}
+body.tn21-auth .tn21-card {
+    background: #fff;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
+    box-shadow: 0 12px 32px rgba(5, 34, 73, .20);
 }
-body.tn21-auth--municipal .tn21-card :is(input, textarea, select)[aria-invalid="true"] {
-    border-color: #dc2626 !important;
+/* Keep focus and invalid styling immediate, including after Livewire morphs. */
+body.tn21-auth .tn21-card :is(input, textarea, select, button, a),
+body.tn21-auth .tn21-card :is([data-flux-control], [data-flux-error], [role="alert"]) {
     transition: none !important;
 }
-body.tn21-auth--municipal .tn21-card form button[type="submit"]:disabled {
+body.tn21-auth .tn21-card :is(input, textarea, select)[aria-invalid="true"] {
+    border-color: #dc2626 !important;
+}
+body.tn21-auth .tn21-card :is(input, textarea, select)[aria-invalid="true"]:focus {
+    box-shadow: 0 0 0 3px rgba(220, 38, 38, .14) !important;
+}
+body.tn21-auth .tn21-card form button[type="submit"] {
     transform: none !important;
     filter: none !important;
-    transition: none !important;
+    box-shadow: 0 4px 10px rgba(6, 71, 146, .22);
+}
+body.tn21-auth .tn21-card form button[type="submit"]:disabled {
     cursor: progress !important;
+}
+body.tn21-auth .tn21-card a[href*="login"]::after {
+    transition: none;
+}
+body.tn21-auth .tn21-card a[href*="login"]:active {
+    transform: none;
 }
 </style>
 </head>
