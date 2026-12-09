@@ -11,10 +11,10 @@
     |--------------------------------------------------------------------------
     | Announcement Permission Rule
     |--------------------------------------------------------------------------
-    | Admin, Official, and Dao can post/delete announcements.
-    | Residents can only view announcements.
+    | Admin alone can publish and manage announcements.
+    | Other roles are read only.
     */
-    $canManageAnnouncements = in_array($role, ['admin', 'official', 'dao'], true);
+    $canManageAnnouncements = \Illuminate\Support\Facades\Gate::allows('create', \App\Models\Announcement::class);
     $canPostAnnouncements = $canManageAnnouncements;
 
     $categoryStyles = [
@@ -279,7 +279,7 @@
 
 @if ($canPostAnnouncements && $storeRouteName)
     {{-- Post Announcement Modal --}}
-    <div id="announcementModal" class="fixed inset-0 z-50 {{ session('tn_announcement_manage') || ($errors->any() && old('_tn_announcement_form') === 'create') ? 'flex' : 'hidden' }} items-center justify-center bg-black/40 p-4">
+    <div id="announcementModal" class="fixed inset-0 z-50 {{ session('tn_announcement_manage') || ($errors->any() && in_array(old('_tn_announcement_form'), ['create', 'quick'], true)) ? 'flex' : 'hidden' }} items-center justify-center bg-black/40 p-4">
         <div class="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
             <div class="mb-6 flex items-center justify-between">
                 <h2 class="text-xl font-bold text-slate-900">
@@ -293,12 +293,39 @@
                 </button>
             </div>
 
-            @include('components.announcement-preset-manager')
+            <div class="mb-4 flex items-center justify-between gap-3">
+                <h3 id="tnAnnouncementModeLabel" class="text-sm font-bold">Custom Announcement</h3>
+                <button type="button" id="tnAnnouncementModeSwitch" onclick="setAnnouncementMode(!tnQuickMode)" class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold" aria-label="Switch to quick emergency broadcast">Quick</button>
+            </div>
+            <div id="tnAnnouncementPresetPanel">
+                @include('components.announcement-preset-manager')
+            </div>
 
-            <form method="POST" action="{{ $storeAction }}" enctype="multipart/form-data" data-tn-draft data-tn-draft-quiet class="space-y-5">
+            <form id="tnCustomAnnouncementForm" method="POST" action="{{ $storeAction }}" enctype="multipart/form-data" data-tn-draft data-tn-draft-quiet class="space-y-5">
                 @csrf
                 <input type="hidden" name="_tn_announcement_form" value="create">
 
+                <section id="tnQuickAnnouncementPanel" hidden>
+                    <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                        @foreach (\App\Support\QuickEmergencyAnnouncements::options() as $quickKey => $quickOption)
+                            <div class="relative rounded-xl border border-red-300 bg-red-50" data-tn-quick-card>
+                                <input type="checkbox" data-tn-quick-select="{{ $quickKey }}" aria-label="Select {{ $quickOption['label'] }} for combined announcement" class="absolute left-2 top-2 z-10 h-5 w-5 cursor-pointer rounded" onchange="updateQuickSelection(this)">
+                                <button type="button" data-tn-quick-emergency="{{ $quickKey }}" onclick="quickCardPressed(this.dataset.tnQuickEmergency)" class="flex min-h-24 w-full flex-col items-center justify-center gap-2 rounded-xl p-4 text-sm font-bold text-red-800 hover:bg-red-100 disabled:opacity-50">
+                                    <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ \App\Support\QuickEmergencyAnnouncements::ICON_PATHS[$quickOption['icon']] ?? \App\Support\QuickEmergencyAnnouncements::ICON_PATHS['warning'] }}"/></svg>
+                                    {{ $quickOption['label'] }}
+                                </button>
+                            </div>
+                        @endforeach
+                    </div>
+                    <div id="tnQuickSelectionBar" hidden class="mt-3 flex flex-wrap items-center gap-2">
+                        <button type="button" id="tnQuickSendSelected" onclick="sendQuickAnnouncement(selectedQuickKeys())" class="rounded-lg bg-red-700 px-4 py-2 font-bold text-white disabled:opacity-50">Send selected</button>
+                        <button type="button" onclick="clearQuickSelection()" class="rounded-lg border px-3 py-2 text-sm">Clear selection</button>
+                    </div>
+                    @error('quick_announcement_keys') <p class="text-sm text-red-600">{{ $message }}</p> @enderror
+                    @error('announcement_preset_key') <p class="text-sm text-red-600">{{ $message }}</p> @enderror
+                    <p id="tnQuickAnnouncementStatus" role="status" aria-live="polite" class="mt-3 text-sm font-semibold"></p>
+                </section>
+                <div id="tnCustomAnnouncementFields" class="space-y-5">
                 @include('components.announcement-picker')
 
                 <div>
@@ -318,6 +345,7 @@
                     @enderror
                 </div>
 
+                </div>
                 <div class="grid gap-5 md:grid-cols-2">
                     <div>
                         <label for="audience" class="mb-2 block text-sm font-semibold text-slate-700">
@@ -328,7 +356,7 @@
                                 name="audience"
                                 class="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-700 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200">
                             @foreach ($audiences as $value => $label)
-                                <option value="{{ $value }}" @selected(old('audience', 'everyone') === $value)>
+                                <option value="{{ $value }}" @selected(old('audience', 'residents') === $value)>
                                     {{ $label }}
                                 </option>
                             @endforeach
@@ -353,16 +381,8 @@
                             No official Dao barangays are available in the database.
                         </div>
                     @else
-                        <div class="mt-4 flex flex-wrap items-center justify-between gap-3">
-                            <span class="text-xs font-semibold text-slate-600">Automatically detects your current barangay</span>
-                            <div class="flex flex-wrap items-center gap-2" aria-label="Barangay selection actions">
-                                <button type="button" id="tnAnnouncementGps" onclick="locateAnnouncementBarangay()" class="rounded-lg border border-blue-300 bg-white px-3 py-1.5 text-xs font-bold text-blue-800">Refresh Location</button>
-                            </div>
-                        </div>
-                        <p id="tnAnnouncementGpsStatus" role="status" aria-live="polite" class="mt-2 text-xs text-slate-600">Finding your current barangay when opened.</p>
-                        <p id="tnAnnouncementTargetSummary" class="mt-2 text-sm font-semibold text-slate-800"></p>
-                        <details id="tnAnnouncementManual" class="mt-3">
-                            <summary class="cursor-pointer text-xs font-semibold text-slate-600">Change target barangays manually</summary>
+                        <p id="tnAnnouncementTargetSummary" role="status" aria-live="polite" class="mt-2 text-sm font-semibold text-slate-800"></p>
+                        <button type="button" id="tnQuickConfirmTargets" hidden onclick="confirmQuickAnnouncementTargets()" class="mt-2 rounded-lg border border-blue-300 px-3 py-2 text-sm font-bold">Confirm selected barangays for quick alerts</button>
                             <div class="mt-3 flex flex-wrap gap-2">
                                 <button type="button"
                                         onclick="setAnnouncementBarangaySelection(true)"
@@ -398,7 +418,6 @@
                                 </label>
                             @endforeach
                         </div>
-                        </details>
                     @endif
 
                     @error('barangay_ids')
@@ -409,6 +428,7 @@
                         <p class="mt-3 text-sm font-semibold text-red-600">{{ $message }}</p>
                     @enderror
                 </div>
+                <div id="tnCustomAnnouncementSettings" class="space-y-5">
                 <label class="flex cursor-pointer items-center justify-between rounded-xl border border-red-200 bg-red-50 p-4">
                     <div>
                         <p class="text-sm font-bold text-red-700">
@@ -452,22 +472,101 @@
                             class="rounded-xl bg-blue-950 px-5 py-2 text-sm font-bold text-white hover:bg-blue-900">
                         Post Announcement
                     </button>
-                    @if (in_array($role, ['admin'], true) && $barangayTargetingReady && $barangays->isNotEmpty())
-                        <button type="submit" name="resident_emergency_broadcast" value="1"
-                                class="rounded-xl bg-red-700 px-5 py-2 text-sm font-bold text-white hover:bg-red-800">
-                            Send Emergency Alert to Residents
-                        </button>
-                    @endif
                 </div>
+                </div>
+            </form>
+            <form id="tnQuickAnnouncementForm" method="POST" action="{{ $storeAction }}" data-tn-no-draft hidden>
+                @csrf
+                <input type="hidden" name="_tn_announcement_form" value="quick">
+                <input type="hidden" name="announcement_preset_key" value="quick-combined">
+                <input type="hidden" name="audience" value="residents">
+                <div id="tnQuickAnnouncementKeys"></div>
+                <div id="tnQuickAnnouncementTargets"></div>
             </form>
         </div>
     </div>
 
-    @include('components.current-location-script')
     <script>
-        let tnAnnouncementGpsSequence = 0;
-        let tnAnnouncementGpsBusy = false;
-        let tnAnnouncementGpsAttempted = false;
+        let tnQuickMode = false;
+        let tnQuickSending = false;
+        let tnQuickTargetConfirmed = false;
+        function selectedAnnouncementTargets() {
+            return announcementTargetBoxes().filter(box => box.checked && !box.disabled);
+        }
+        function selectedQuickKeys() {
+            return [...document.querySelectorAll('[data-tn-quick-select]:checked')].map(box => box.dataset.tnQuickSelect);
+        }
+        function clearQuickSelection() {
+            if (tnQuickSending) return;
+            document.querySelectorAll('[data-tn-quick-select]').forEach(box => { box.checked = false; });
+            updateQuickAnnouncementAvailability();
+        }
+        function updateQuickSelection(box) {
+            const limitReached = selectedQuickKeys().length > 6;
+            if (limitReached) box.checked = false;
+            updateQuickAnnouncementAvailability();
+            if (limitReached) document.getElementById('tnQuickAnnouncementStatus').textContent = 'Select up to six emergency types per broadcast.';
+        }
+        function quickCardPressed(key) {
+            const selected = selectedQuickKeys();
+            if (selected.length) {
+                const box = [...document.querySelectorAll('[data-tn-quick-select]')].find(item => item.dataset.tnQuickSelect === key);
+                if (box && !tnQuickSending) { box.checked = !box.checked; updateQuickSelection(box); }
+                return;
+            }
+            sendQuickAnnouncement([key]);
+        }
+        function updateQuickAnnouncementAvailability() {
+            const ready = selectedAnnouncementTargets().length > 0 && tnQuickTargetConfirmed && !tnQuickSending;
+            const keys = selectedQuickKeys();
+            document.querySelectorAll('[data-tn-quick-emergency]').forEach(button => { button.disabled = tnQuickSending || (!ready && !keys.length); });
+            document.querySelectorAll('[data-tn-quick-select]').forEach(box => { box.disabled = tnQuickSending; box.closest('[data-tn-quick-card]')?.classList.toggle('ring-2',box.checked); });
+            document.getElementById('tnQuickSelectionBar').hidden = !keys.length;
+            const send = document.getElementById('tnQuickSendSelected');
+            send.disabled = !ready || !keys.length;
+            send.textContent = 'Send selected (' + keys.length + ')';
+            const confirm = document.getElementById('tnQuickConfirmTargets');
+            if (confirm) confirm.hidden = !tnQuickMode || tnQuickTargetConfirmed || !selectedAnnouncementTargets().length || tnQuickSending;
+            const status = document.getElementById('tnQuickAnnouncementStatus');
+            if (status && !tnQuickSending) status.textContent = !ready ? 'Select the intended barangays before sending.' : '';
+        }
+        function setAnnouncementMode(quick) {
+            if (tnQuickSending) return;
+            tnQuickMode = quick;
+            const panels = ['tnAnnouncementPresetPanel', 'tnCustomAnnouncementFields', 'tnCustomAnnouncementSettings'];
+            panels.forEach(id => { document.getElementById(id).hidden = quick; });
+            document.getElementById('tnQuickAnnouncementPanel').hidden = !quick;
+            document.getElementById('tnAnnouncementModeLabel').textContent = quick ? 'Quick Emergency Broadcast' : 'Custom Announcement';
+            const switchButton = document.getElementById('tnAnnouncementModeSwitch');
+            switchButton.textContent = quick ? 'Custom' : 'Quick';
+            switchButton.setAttribute('aria-label', quick ? 'Switch to custom announcement' : 'Switch to quick emergency broadcast');
+            updateQuickAnnouncementAvailability();
+        }
+        function confirmQuickAnnouncementTargets() {
+            if (tnQuickSending || !selectedAnnouncementTargets().length) return;
+            tnQuickTargetConfirmed = true;
+            updateQuickAnnouncementAvailability();
+        }
+        function sendQuickAnnouncement(keys) {
+            if (!tnQuickMode || tnQuickSending || !tnQuickTargetConfirmed) return;
+            const ids = selectedAnnouncementTargets().map(box => box.value);
+            const form = document.getElementById('tnQuickAnnouncementForm');
+            const valid = new Set([...document.querySelectorAll('[data-tn-quick-emergency]')].map(button => button.dataset.tnQuickEmergency));
+            if (!form || !ids.length || !keys.length || keys.length > 6 || new Set(keys).size !== keys.length || keys.some(key => !valid.has(key))) return;
+            const audience = document.getElementById('audience');
+            if (!audience?.value) return;
+            form.elements.namedItem('audience').value = audience.value;
+            const field = (name,value) => { const input = document.createElement('input'); input.type='hidden'; input.name=name; input.value=value; return input; };
+            document.getElementById('tnQuickAnnouncementKeys').replaceChildren(...keys.map(key => field('quick_announcement_keys[]', key)));
+            document.getElementById('tnQuickAnnouncementTargets').replaceChildren(...ids.map(id => field('barangay_ids[]', id)));
+            tnQuickSending = true;
+            document.getElementById('tnQuickAnnouncementStatus').textContent = 'Sending emergency announcement…';
+            document.getElementById('tnAnnouncementModeSwitch').disabled = true;
+            audience.disabled = true;
+            announcementTargetBoxes().forEach(box => { box.disabled = true; });
+            updateQuickAnnouncementAvailability();
+            form.requestSubmit();
+        }
         function announcementTargetBoxes() {
             return [...document.querySelectorAll('#announcementTargetBarangays input[name="barangay_ids[]"]')];
         }
@@ -476,59 +575,27 @@
             if (!summary) return;
             const selected = announcementTargetBoxes().filter(box => box.checked && !box.disabled);
             summary.textContent = selected.length ? 'Recipients: ' + selected.map(box => box.closest('label')?.textContent.trim() || box.value).join(', ') : 'No target barangay selected.';
+            updateQuickAnnouncementAvailability();
         }
-        async function locateAnnouncementBarangay(automatic = false) {
-            const button = document.getElementById('tnAnnouncementGps');
-            const status = document.getElementById('tnAnnouncementGpsStatus');
-            const boxes = announcementTargetBoxes();
-            if (!button || !status || !boxes.length || tnAnnouncementGpsBusy) return;
-            if (automatic && (tnAnnouncementGpsAttempted || boxes.some(box => box.checked))) return;
-            tnAnnouncementGpsAttempted = true;
-            const sequence = ++tnAnnouncementGpsSequence;
-            const snapshot = boxes.map(box => box.checked).join(',');
-            const current = () => sequence === tnAnnouncementGpsSequence && snapshot === boxes.map(box => box.checked).join(',');
-            tnAnnouncementGpsBusy = true;
-            button.disabled = true;
-            status.textContent = 'Finding your current barangay…';
-            try {
-                let accuracy = null;
-                let cached = false;
-                const match = await window.tnCurrentLocation(button.closest('form'), (_lat, _lng, meters, lastKnown) => { accuracy = Math.ceil(meters); cached = lastKnown; return current(); }, 'announcement');
-                if (!current()) return;
-                const target = boxes.find(box => !box.disabled && box.value === String(match?.id));
-                if (!target) { status.textContent = 'No matching Dao barangay for this location' + (accuracy === null ? '' : ' (±' + accuracy + ' m)') + '. Retry or choose the intended barangay.'; document.getElementById('tnAnnouncementManual').open = true; return; }
-                if (automatic && boxes.some(box => box.checked)) return;
-                const needsConfirmation = cached || accuracy > 75 || match.requires_confirmation !== false;
-                if (needsConfirmation || boxes.some(box => box.checked && box !== target)) {
-                    const description = (cached ? 'Last-known device location' : 'Device location') + ' (±' + accuracy + ' m) suggests ' + match.name + '. Boundaries and device location may be approximate.';
-                    status.textContent = description;
-                    if (!window.confirm(description + '\n\nUse ' + match.name + ' as the target barangay? This will replace any existing target selection. No announcement will be sent yet.')) {
-                        status.textContent = 'Suggested barangay: ' + match.name + '. Not selected. Existing targets are unchanged.';
-                        document.getElementById('tnAnnouncementManual').open = true;
-                        return;
-                    }
-                }
-                if (!current()) return;
-                boxes.forEach(box => { if (!box.disabled) { box.checked = box === target; box.dispatchEvent(new Event('change', {bubbles:true})); } });
-                status.textContent = (needsConfirmation ? 'Confirmed suggested barangay: ' : 'Detected barangay: ') + match.name + '. Announcement will go to the selected recipients.';
-                document.getElementById('tnAnnouncementManual').open = false;
-                updateAnnouncementTargetSummary();
-            } catch (error) { if (current()) { status.textContent = error.message || 'Location unavailable. Select manually.'; document.getElementById('tnAnnouncementManual').open = true; } }
-            finally { tnAnnouncementGpsBusy = false; button.disabled = false; }
-        }
-        document.getElementById('announcementTargetBarangays')?.addEventListener('change', () => { ++tnAnnouncementGpsSequence; updateAnnouncementTargetSummary(); });
-        const tnAnnouncementForm = document.getElementById('tnAnnouncementGps')?.closest('form');
+        document.getElementById('announcementTargetBarangays')?.addEventListener('change', event => {
+            if (event.isTrusted) tnQuickTargetConfirmed = selectedAnnouncementTargets().length > 0;
+            updateAnnouncementTargetSummary();
+        });
+        const tnAnnouncementForm = document.getElementById('tnCustomAnnouncementForm');
         tnAnnouncementForm?.addEventListener('submit', event => {
-            if (!tnAnnouncementGpsBusy && announcementTargetBoxes().some(box => box.checked && !box.disabled)) return;
+            if (tnQuickMode || tnQuickSending) { event.preventDefault(); return; }
+            if (selectedAnnouncementTargets().length) return;
             event.preventDefault();
-            document.getElementById('tnAnnouncementGpsStatus').textContent = tnAnnouncementGpsBusy ? 'Wait for location detection to finish.' : 'Retry location or select the intended barangay before posting.';
-            if (!tnAnnouncementGpsBusy) document.getElementById('tnAnnouncementManual').open = true;
+            const summary = document.getElementById('tnAnnouncementTargetSummary');
+            if (summary) summary.textContent = 'Select at least one target barangay before posting.';
+            document.getElementById('announcementTargetBarangays')?.scrollIntoView({block:'nearest'});
         }, true);
-        tnAnnouncementForm?.addEventListener('tn:draft-restored', updateAnnouncementTargetSummary);
+        tnAnnouncementForm?.addEventListener('tn:draft-restored', () => { tnQuickTargetConfirmed = false; updateAnnouncementTargetSummary(); });
         updateAnnouncementTargetSummary();
         // Presentation-only helper. Never submits the announcement form or
         // touches calamity, weather-feed, audience or notification settings.
         function setAnnouncementBarangaySelection(checked) {
+            if (tnQuickSending) return;
             const list = document.getElementById('announcementTargetBarangays');
 
             if (!list) {
@@ -541,6 +608,8 @@
                     box.dispatchEvent(new Event('change', { bubbles: true }));
                 }
             });
+            tnQuickTargetConfirmed = checked && selectedAnnouncementTargets().length > 0;
+            updateQuickAnnouncementAvailability();
         }
 
         function applyWebsiteAnnouncementPreset(select, automatic = false) {
@@ -610,9 +679,9 @@
 
             modal.classList.remove('hidden');
             modal.classList.add('flex');
-            tnAnnouncementGpsAttempted = false;
+            tnQuickTargetConfirmed = false;
+            setAnnouncementMode(true);
             updateAnnouncementTargetSummary();
-            void locateAnnouncementBarangay(true);
         }
 
         function closeAnnouncementModal() {
@@ -622,10 +691,11 @@
                 return;
             }
 
-            ++tnAnnouncementGpsSequence;
+            if (tnQuickSending) return;
             modal.classList.add('hidden');
             modal.classList.remove('flex');
         }
+        setAnnouncementMode(@json(!session('tn_announcement_manage') && !($errors->any() && old('_tn_announcement_form') === 'create')));
     </script>
 @endif
 @endsection

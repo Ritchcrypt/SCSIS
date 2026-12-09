@@ -4,6 +4,8 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
@@ -47,6 +49,33 @@ class Announcement extends Model
         )->withTimestamps();
     }
 
+    public static function audiencesFor(User $user): array
+    {
+        return array_merge(['everyone', 'public', 'all'], match (true) {
+            $user->isDeru() => ['deru'],
+            $user->isOfficial() => ['official', 'officials', 'dao'],
+            $user->isResident() => ['resident', 'residents'],
+            $user->isTanod() => ['tanod'],
+            default => [],
+        });
+    }
+
+    public function scopeVisibleTo(Builder $query, User $user): Builder
+    {
+        if (! $user->isActive()) return $query->whereRaw('1 = 0');
+        if ($user->isAdmin()) return $query;
+        $query->where('is_active', true)->whereIn('audience', self::audiencesFor($user));
+        if (! Schema::hasTable('announcement_barangay')) return $query;
+        if ($user->isDeru() && ! $user->barangay_id) return $query;
+        return $query->where(function (Builder $visible) use ($user): void {
+            $visible->whereDoesntHave('targetBarangays');
+            if ($user->barangay_id) {
+                $visible->orWhereHas('targetBarangays', fn (Builder $barangay) =>
+                    $barangay->where('barangays.id', (int) $user->barangay_id));
+            }
+        });
+    }
+
     public function getDisplayCategoryAttribute(): string
     {
         return match ($this->category) {
@@ -78,6 +107,7 @@ class Announcement extends Model
             'tanod' => 'Tanod',
             'residents' => 'Residents',
             'admin' => 'Admin',
+            'deru' => 'DERU',
             default => ucfirst(str_replace('_', ' ', (string) $this->audience)),
         };
     }

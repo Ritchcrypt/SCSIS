@@ -241,7 +241,7 @@ class AnnouncementBarangayTargetingTest extends TestCase
             ->assertDontSee('Duyoc Notice');
     }
 
-    public function test_official_can_post_barangay_targeted_announcement(): void
+    public function test_official_cannot_post_barangay_targeted_announcement(): void
     {
         $agtambi = Barangay::query()
             ->where('barangay_name', 'Agtambi')
@@ -264,18 +264,8 @@ class AnnouncementBarangayTargetingTest extends TestCase
             ]
         );
 
-        $response->assertRedirect();
-
-        $announcementId = (int) DB::table('announcements')
-            ->where('title', 'Official Barangay Notice')
-            ->value('id');
-
-        $this->assertGreaterThan(0, $announcementId);
-
-        $this->assertDatabaseHas('announcement_barangay', [
-            'announcement_id' => $announcementId,
-            'barangay_id' => $agtambi->id,
-        ]);
+        $response->assertForbidden();
+        $this->assertDatabaseMissing('announcements', ['title' => 'Official Barangay Notice']);
     }
 
     public function test_targeted_announcement_policy_rejects_a_resident_from_another_barangay(): void

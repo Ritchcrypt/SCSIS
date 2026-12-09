@@ -646,6 +646,9 @@ class DashboardController extends Controller
         }
 
         $query = DB::table('announcements');
+        if (request()->user() instanceof \App\Models\User) {
+            $query->whereIn('id', \App\Models\Announcement::query()->visibleTo(request()->user())->select('id'));
+        }
 
         if (
             Schema::hasColumn(
@@ -740,6 +743,9 @@ class DashboardController extends Controller
         }
 
         $query = DB::table('announcements');
+        if (request()->user() instanceof \App\Models\User) {
+            $query->whereIn('id', \App\Models\Announcement::query()->visibleTo(request()->user())->select('id'));
+        }
 
         if (
             Schema::hasColumn(

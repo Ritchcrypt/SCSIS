@@ -407,10 +407,6 @@
                     mapSearchStatus.textContent = 'Device location is approximate (±' + accuracy + ' m). Tap the actual incident location on the map.';
                     return false;
                 }
-                if (meters > 75 && !window.confirm('Device location is approximate (±' + accuracy + ' m). Use this pin only if it matches the incident location. Continue?')) {
-                    mapSearchStatus.textContent = 'Location not changed. Pin the actual incident location or retry.';
-                    return false;
-                }
                 if (!current()) return false;
                 accepted = true;
                 tnIncidentGpsPin = true;

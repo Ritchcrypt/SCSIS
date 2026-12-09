@@ -36,51 +36,7 @@ class AnnouncementController extends Controller
 
         $query = Announcement::query()->with('poster');
 
-        if (! $canManage && ! $user->isDeru()) {
-            $query->where(function ($scope) use ($user, $barangayTargetingReady): void {
-                if ($user->isDeru()) {
-                    $scope->where('posted_by', $user->id);
-                }
-                $scope->orWhere(function ($query) use ($user, $barangayTargetingReady): void {
-                    if (Schema::hasColumn('announcements', 'is_active')) {
-                        $query->where('is_active', true);
-                    }
-
-                    if (Schema::hasColumn('announcements', 'audience')) {
-                        $query->whereIn(
-                            'audience',
-                            $this->allowedAudiencesForUser($user)
-                        );
-                    }
-
-                    if ($barangayTargetingReady) {
-                        if (empty($user->barangay_id)) {
-                            $query->whereDoesntHave(
-                                'targetBarangays'
-                            );
-                        } else {
-                            $query->where(
-                                function ($visibilityQuery) use ($user): void {
-                                    $visibilityQuery
-                                        ->whereDoesntHave(
-                                            'targetBarangays'
-                                        )
-                                        ->orWhereHas(
-                                            'targetBarangays',
-                                            function ($barangayQuery) use ($user): void {
-                                                $barangayQuery->where(
-                                                    'barangays.id',
-                                                    (int) $user->barangay_id
-                                                );
-                                            }
-                                        );
-                                }
-                            );
-                        }
-                    }
-                });
-            });
-        }
+        $query->visibleTo($user);
 
         $announcements = $query
             ->latest('published_at')
@@ -106,7 +62,7 @@ class AnnouncementController extends Controller
                     'can_create' => $canCreate,
                     'can_edit' => $canManage && $user->isAdmin(),
                     'can_attach_photo' => $canCreate && $user->isAdmin(),
-                    'can_send_emergency_alert' => $canCreate && $user->isAdmin(),
+                    'can_send_emergency_alert' => false,
                     'can_toggle' => $canManage,
                     'can_delete' => $canManage,
                 ],
@@ -126,7 +82,7 @@ class AnnouncementController extends Controller
     {
         Gate::authorize('create', Announcement::class);
 
-        if ($request->header('X-TabangNow-Workflow') === 'announcement-v1' || $request->has('barangay_ids')) {
+        if ($request->header('X-TabangNow-Workflow') === 'announcement-v1' || $request->has('barangay_ids') || $request->has('quick_announcement_keys') || $request->has('announcement_preset_key')) {
             if ($request->header('X-TabangNow-Workflow') === 'announcement-v1') {
                 $request->validate(['audience'=>['required', Rule::notIn(['tanod'])], 'announcement_preset_key'=>['required','string','max:64']]);
             }
@@ -216,7 +172,7 @@ class AnnouncementController extends Controller
     private function presetOptions(): array
     {
         return collect(\App\Support\WebsiteAnnouncementPresets::options())->map(
-            fn ($preset, $key) => ['value'=>$key, 'label'=>$preset['title'], 'title'=>$preset['title'], 'content'=>$preset['content']]
+            fn ($preset, $key) => ['value'=>$key, 'label'=>$preset['title'], 'title'=>$preset['title'], 'content'=>$preset['content'], 'quick_enabled'=>(bool) ($preset['quick_enabled'] ?? false), 'quick_icon'=>$preset['quick_icon'] ?? 'warning']
         )->values()->all();
     }
 
@@ -226,8 +182,8 @@ class AnnouncementController extends Controller
         abort_unless(Schema::hasTable(\App\Support\WebsiteAnnouncementPresets::TABLE), 503);
         $action = $request->validate(['preset_action'=>['required','in:save,remove']])['preset_action'];
         if ($action === 'save') {
-            $data = $request->validate(['preset_title'=>['required','string','max:255'], 'preset_content'=>['required','string','max:5000']]);
-            $key = \App\Support\WebsiteAnnouncementPresets::save($data['preset_title'], $data['preset_content']);
+            $data = $request->validate(['preset_title'=>['required','string','max:255'], 'preset_content'=>['required','string','max:5000'], 'quick_enabled'=>['sometimes','boolean'], 'quick_icon'=>['sometimes',Rule::in(array_keys(\App\Support\QuickEmergencyAnnouncements::ICONS))]]);
+            $key = \App\Support\WebsiteAnnouncementPresets::save($data['preset_title'], $data['preset_content'], array_key_exists('quick_enabled',$data) ? $request->boolean('quick_enabled') : null, $data['quick_icon'] ?? null);
         } else {
             $key = $request->validate(['preset_key'=>['required','string','max:64']])['preset_key'];
             \App\Support\WebsiteAnnouncementPresets::remove($key);
@@ -350,6 +306,7 @@ class AnnouncementController extends Controller
                     $usersQuery->where('role', 'resident'),
                 'official', 'officials', 'dao' =>
                     $usersQuery->whereIn('role', ['official', 'dao']),
+                'deru' => $usersQuery->where('role', 'deru'),
                 'admin' => $usersQuery->where('role', 'admin'),
                 'everyone', 'public', 'all' =>
                     $usersQuery->whereIn('role', [
@@ -443,24 +400,6 @@ class AnnouncementController extends Controller
             ->delete();
     }
 
-    private function allowedAudiencesForUser(User $user): array
-    {
-        return match (true) {
-            $user->isOfficial() => [
-                'everyone', 'public', 'all',
-                'official', 'officials', 'dao',
-            ],
-            $user->isTanod() => [
-                'everyone', 'public', 'all', 'tanod',
-            ],
-            $user->isResident() => [
-                'everyone', 'public', 'all',
-                'residents', 'resident',
-            ],
-            default => ['everyone', 'public', 'all'],
-        };
-    }
-
     private function normalizeAudience(string $audience): string
     {
         return match (strtolower($audience)) {
@@ -511,6 +450,7 @@ class AnnouncementController extends Controller
             'tanod' => 'Tanod Only',
             'residents' => 'Residents Only',
             'official' => 'Officials Only',
+            'deru' => 'DERU Only',
             'admin' => 'Admin Only',
         ];
     }
@@ -522,7 +462,7 @@ class AnnouncementController extends Controller
             'tanod',
             'residents', 'resident',
             'official', 'officials', 'dao',
-            'admin',
+            'deru', 'admin',
         ];
     }
 }

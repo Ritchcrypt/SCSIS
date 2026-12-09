@@ -10,7 +10,7 @@ class AnnouncementBarangayBulkSelectionTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_admin_and_official_can_select_or_clear_all_target_barangays(): void
+    public function test_only_admin_can_select_or_clear_all_target_barangays(): void
     {
         foreach (['admin', 'official'] as $role) {
             $user = User::factory()->create([
@@ -23,10 +23,12 @@ class AnnouncementBarangayBulkSelectionTest extends TestCase
                 ? 'admin.announcements.index'
                 : 'official.announcements.index';
 
-            $this->actingAs($user)
-                ->get(route($route))
-                ->assertOk()
-                ->assertSee('Select All')
+            $response = $this->actingAs($user)->get(route($route))->assertOk();
+            if ($role !== 'admin') {
+                $response->assertDontSee('id="announcementTargetBarangays"', false)->assertDontSee('Post Announcement');
+                continue;
+            }
+            $response->assertSee('Select All')
                 ->assertSee('Clear')
                 ->assertSee('id="announcementTargetBarangays"', false)
                 ->assertSee('onclick="setAnnouncementBarangaySelection(true)"', false)

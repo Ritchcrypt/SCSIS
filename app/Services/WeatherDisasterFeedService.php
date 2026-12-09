@@ -78,28 +78,9 @@ class WeatherDisasterFeedService
             });
         }
 
-        // Match the resident announcement listing's barangay visibility rule.
-        // Staff management and legacy unscoped notices retain their existing behavior.
         $viewer = Auth::user();
-        if ($viewer && $viewer->isResident() && Schema::hasTable('announcement_barangay')) {
-            $barangayId = Schema::hasColumn('users', 'barangay_id')
-                ? (int) $viewer->barangay_id : 0;
-
-            $query->where(function ($visibility) use ($barangayId): void {
-                $visibility->whereNotExists(function ($targets): void {
-                    $targets->selectRaw('1')
-                        ->from('announcement_barangay')
-                        ->whereColumn('announcement_barangay.announcement_id', 'announcements.id');
-                });
-                if ($barangayId > 0) {
-                    $visibility->orWhereExists(function ($targets) use ($barangayId): void {
-                        $targets->selectRaw('1')
-                            ->from('announcement_barangay')
-                            ->whereColumn('announcement_barangay.announcement_id', 'announcements.id')
-                            ->where('announcement_barangay.barangay_id', $barangayId);
-                    });
-                }
-            });
+        if ($viewer instanceof \App\Models\User) {
+            $query->whereIn('id', \App\Models\Announcement::query()->visibleTo($viewer)->select('id'));
         }
 
         if (in_array('show_in_weather_feed', $columns, true)) {
@@ -298,6 +279,7 @@ class WeatherDisasterFeedService
 
         $routeName = match ($role) {
             'admin' => 'admin.announcements.index',
+            'deru' => 'deru.announcements.index',
             'official', 'dao' => 'official.announcements.index',
             'tanod' => 'tanod.announcements.index',
             'resident' => 'resident.announcements.index',

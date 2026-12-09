@@ -52,74 +52,7 @@ class AnnouncementController extends Controller
             ]);
         }
 
-        $query->when(
-            ! $canManageAnnouncements && ! $user->isDeru(),
-            function ($query) use (
-                $user,
-                $barangayTargetingReady
-            ): void {
-                $query->where(function ($scope) use ($user, $barangayTargetingReady): void {
-                    if ($user->isDeru()) {
-                        $scope->where('posted_by', $user->id);
-                    }
-                    $scope->orWhere(function ($query) use ($user, $barangayTargetingReady): void {
-                        $allowedAudiences =
-                            $this->allowedAudiencesForUser($user);
-
-                        if (
-                            Schema::hasColumn(
-                                'announcements',
-                                'is_active'
-                            )
-                        ) {
-                            $query->where('is_active', true);
-                        }
-
-                        if (
-                            Schema::hasColumn(
-                                'announcements',
-                                'audience'
-                            )
-                        ) {
-                            $query->whereIn(
-                                'audience',
-                                $allowedAudiences
-                            );
-                        }
-
-                        if (! $barangayTargetingReady) {
-                            return;
-                        }
-
-                        if (empty($user->barangay_id)) {
-                            $query->whereDoesntHave(
-                                'targetBarangays'
-                            );
-
-                            return;
-                        }
-
-                        $query->where(
-                            function ($visibilityQuery) use ($user): void {
-                                $visibilityQuery
-                                    ->whereDoesntHave(
-                                        'targetBarangays'
-                                    )
-                                    ->orWhereHas(
-                                        'targetBarangays',
-                                        function ($barangayQuery) use ($user): void {
-                                            $barangayQuery->where(
-                                                'barangays.id',
-                                                (int) $user->barangay_id
-                                            );
-                                        }
-                                    );
-                            }
-                        );
-                    });
-                });
-            }
-        );
+        $query->visibleTo($user);
 
         $announcements = $query
             ->latest('published_at')
@@ -147,8 +80,8 @@ class AnnouncementController extends Controller
         $request->session()->flash('tn_announcement_manage', true);
         $action = $request->validate(['preset_action'=>['required',Rule::in(['save','remove'])]])['preset_action'];
         if ($action === 'save') {
-            $data = $request->validate(['preset_title'=>['required','string','max:255'],'preset_content'=>['required','string','max:5000']]);
-            $key = \App\Support\WebsiteAnnouncementPresets::save($data['preset_title'], $data['preset_content']);
+            $data = $request->validate(['preset_title'=>['required','string','max:255'],'preset_content'=>['required','string','max:5000'], 'quick_enabled'=>['sometimes','boolean'], 'quick_icon'=>['sometimes',Rule::in(array_keys(\App\Support\QuickEmergencyAnnouncements::ICONS))]]);
+            $key = \App\Support\WebsiteAnnouncementPresets::save($data['preset_title'], $data['preset_content'], array_key_exists('quick_enabled',$data) ? $request->boolean('quick_enabled') : null, $data['quick_icon'] ?? null);
             return redirect()->route('admin.announcements.index')->with('tn_announcement_picked', $key)->with('success','Announcement template saved.');
         }
         $data = $request->validate(['preset_key'=>['required','string','max:64']]);
@@ -171,10 +104,30 @@ class AnnouncementController extends Controller
             ]);
         }
 
-        // The picker owns category/priority defaults; neither checkbox is inferred from a preset.
-        if ($request->has('announcement_preset_key')) {
+        // Quick broadcasts resolve only server-owned enabled presets. No client-supplied text.
+        if ($request->has('announcement_preset_key') || $request->has('quick_announcement_keys')) {
             $picked = $request->validate(['announcement_preset_key'=>['required','string','max:64']]);
-            $request->merge(\App\Support\WebsiteAnnouncementPresets::postingDefaults($picked['announcement_preset_key']));
+            $key = $picked['announcement_preset_key'];
+            $quickKeys = null;
+            if ($key === 'quick-combined') {
+                $selection = $request->validate(['quick_announcement_keys'=>['required','array','min:1','max:'.\App\Support\QuickEmergencyAnnouncements::MAX_SELECTION], 'quick_announcement_keys.*'=>['required','string','max:64','distinct']]);
+                $quickKeys = $selection['quick_announcement_keys'];
+            } elseif (isset(\App\Support\QuickEmergencyAnnouncements::OPTIONS[$key])) {
+                $quickKeys = [$key]; // Existing mobile clients remain compatible.
+            } elseif ($request->has('quick_announcement_keys')) {
+                throw ValidationException::withMessages(['quick_announcement_keys'=>'Invalid quick announcement request.']);
+            }
+            if ($quickKeys !== null) {
+                abort_unless($request->user()->isAdmin(), 403);
+                if ($request->boolean('resident_emergency_broadcast') || $request->hasFile('photo')) {
+                    throw ValidationException::withMessages(['announcement_preset_key'=>'Quick alerts require selected barangays and no attachment or municipality-wide override.']);
+                }
+                $request->validate(['audience'=>['required', Rule::in(array_keys($this->audiences()))]]);
+                $quick = \App\Support\QuickEmergencyAnnouncements::compose($quickKeys);
+                $request->merge($quick + ['category'=>'emergency','priority'=>'emergency', 'activate_calamity_mode'=>false, 'show_in_weather_feed'=>false, 'resident_emergency_broadcast'=>false]);
+            } else {
+                $request->merge(\App\Support\WebsiteAnnouncementPresets::postingDefaults($key));
+            }
         }
 
         // Emergency publishing is explicit. Admin retains municipality-wide broadcast; DERU targets selected barangays.
@@ -608,7 +561,8 @@ class AnnouncementController extends Controller
                 ->where(function ($query) use ($targetBarangayIds): void {
                     $query
                         ->whereIn('barangay_id', $targetBarangayIds)
-                        ->orWhere('role', 'admin');
+                        ->orWhere('role', 'admin')
+                        ->orWhere(fn ($staff) => $staff->where('role', 'deru')->whereNull('barangay_id'));
                 });
 
             if (
@@ -641,6 +595,8 @@ class AnnouncementController extends Controller
                         'role',
                         ['official', 'dao']
                     ),
+
+                'deru' => $usersQuery->where('role', 'deru'),
 
                 'admin' =>
                     $usersQuery->where(
@@ -862,37 +818,6 @@ class AnnouncementController extends Controller
         return $validIds->all();
     }
 
-    private function allowedAudiencesForUser(User $user): array    {
-        return match (true) {
-            $user->isOfficial() => [
-                'everyone',
-                'public',
-                'all',
-                'official',
-                'officials',
-                'dao',
-            ],
-            $user->isTanod() => [
-                'everyone',
-                'public',
-                'all',
-                'tanod',
-            ],
-            $user->isResident() => [
-                'everyone',
-                'public',
-                'all',
-                'residents',
-                'resident',
-            ],
-            default => [
-                'everyone',
-                'public',
-                'all',
-            ],
-        };
-    }
-
     private function announcementIndexUrl(?User $user): string
     {
         $routeName = match (strtolower((string) $user?->role)) {
@@ -950,6 +875,7 @@ class AnnouncementController extends Controller
             'everyone' => 'Public / Everyone',
             'residents' => 'Residents Only',
             'official' => 'Officials Only',
+            'deru' => 'DERU Only',
             'admin' => 'Admin Only',
         ];
     }
@@ -965,6 +891,7 @@ class AnnouncementController extends Controller
             'official',
             'officials',
             'dao',
+            'deru',
             'admin',
         ];
     }

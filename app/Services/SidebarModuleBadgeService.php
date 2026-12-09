@@ -358,28 +358,6 @@ class SidebarModuleBadgeService
 
     private function announcementQuery(User $user): Builder
     {
-        $query = Announcement::query();
-
-        if ($user->isAdmin() || $user->isOfficial()) {
-            return $query;
-        }
-
-        $audiences = $user->isTanod()
-            ? ['everyone', 'public', 'all', 'tanod']
-            : ['everyone', 'public', 'all', 'resident', 'residents'];
-
-        $query->where('is_active', true)->whereIn('audience', $audiences);
-
-        if (! Schema::hasTable('announcement_barangay')) {
-            return $query;
-        }
-
-        return $query->where(function (Builder $visible) use ($user): void {
-            $visible->whereDoesntHave('targetBarangays');
-            if ($user->barangay_id) {
-                $visible->orWhereHas('targetBarangays', fn (Builder $barangay) =>
-                    $barangay->where('barangays.id', $user->barangay_id));
-            }
-        });
+        return Announcement::query()->visibleTo($user);
     }
 }
