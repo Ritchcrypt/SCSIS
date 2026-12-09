@@ -10,7 +10,7 @@ final class RejectRetiredWebsiteRole
     public function handle(Request $request, Closure $next): Response
     {
         if ($request->user('web')?->isTanod() && ! $request->routeIs('logout')) {
-            abort(403, 'This website account role has been retired. Contact DERU for account review.');
+            abort(403, 'This website account role has been retired. Contact Admin for account review.');
         }
         return $next($request);
     }

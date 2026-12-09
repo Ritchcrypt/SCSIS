@@ -237,7 +237,7 @@
     catch (\RuntimeException $e) { $daoNewsStoredLinks = []; $daoNewsAudit = []; $daoNewsStorageError = true; }
   @endphp
   @if($daoNewsStorageError)
-    <p role="alert">The private news-links file needs recovery. Contact DERU to verify and restore a matching versioned snapshot; never overwrite the audit key without its matching data file.</p>
+    <p role="alert">The private news-links file needs recovery. Contact Admin to verify and restore a matching versioned snapshot; never overwrite the audit key without its matching data file.</p>
   @endif
 
   @if(session('dao_news_status'))<p role="status">{{ session('dao_news_status') }}</p>@endif
@@ -310,7 +310,7 @@
         <form method="POST" action="{{ route('admin.dao-news-links.store') }}">
           @csrf
           <input type="hidden" name="flag_id" value="{{ $entry['id'] }}">
-          <button type="submit" onclick="return confirm('Unpublish this article until DERU verifies it again?')">Unpublish / flag changed</button>
+          <button type="submit" onclick="return confirm('Unpublish this article until Admin verifies it again?')">Unpublish / flag changed</button>
         </form>
         @endunless
         @if(!$approved && $trusted)

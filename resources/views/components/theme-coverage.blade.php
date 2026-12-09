@@ -480,7 +480,7 @@ html[data-theme] #adminMainContent .tn-weather-advisory:hover,html[data-theme] #
 html[data-theme] #adminSidebar .tn-sidebar-brand,html[data-theme] #adminSidebar .tn-sidebar-brand:hover,html[data-theme] #adminSidebar .tn-sidebar-brand:active,html[data-theme] #adminSidebar .tn-sidebar-brand:focus-visible {background:transparent!important;box-shadow:none!important;}
 html[data-theme] #adminSidebar .tn-sidebar-brand > div:first-child {background:transparent!important;box-shadow:none!important;}
 html[data-theme] #adminSidebar .tn-sidebar-brand:focus-visible {outline:2px solid currentColor;outline-offset:-4px;}
-/* Only the DERU branding link is interactive; other roles keep a static brand. */
+/* Only the Admin branding link is interactive; other roles keep a static brand. */
 html[data-theme] #adminSidebar a.tn-sidebar-brand[href],
 html[data-theme] #adminSidebar a.tn-sidebar-brand[href] * {cursor:pointer!important;}
 html[data-theme] #adminSidebar a.tn-sidebar-brand[href]:is(:hover,:focus-visible) {background:rgba(255,255,255,.12)!important;}

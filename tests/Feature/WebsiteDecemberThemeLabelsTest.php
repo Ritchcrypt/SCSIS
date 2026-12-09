@@ -32,7 +32,7 @@ final class WebsiteDecemberThemeLabelsTest extends TestCase
     {
         $hotline = file_get_contents(resource_path('views/emergency-mode/index.blade.php'));
         $this->assertStringNotContainsString('tn-hotline-guidance', $hotline);
-        $this->assertStringContainsString('Emergency hotlines added by DERU or Official will appear here.', $hotline);
+        $this->assertStringContainsString('Emergency hotlines added by Admin or Official will appear here.', $hotline);
         foreach (['components/dashboard', 'dashboards'] as $directory) {
             $weather = file_get_contents(resource_path('views/'.$directory.'/weather-disaster-feed.blade.php'));
             $this->assertStringNotContainsString('Automatic Weather Advisory', $weather);
@@ -46,6 +46,6 @@ final class WebsiteDecemberThemeLabelsTest extends TestCase
         $dashboard = file_get_contents(resource_path('views/admin/dashboard.blade.php'));
         $this->assertStringContainsString("route('admin.users.index')", $dashboard);
         $this->assertStringContainsString('Officials On Duty', $dashboard);
-        $this->assertSame('DERU', WebsiteRoleLabel::format('admin'));
+        $this->assertSame('Admin', WebsiteRoleLabel::format('admin'));
     }
 }

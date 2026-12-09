@@ -53,6 +53,7 @@ class DashboardController extends Controller
 
         $dashboard = match ($role) {
             'admin' => $this->adminDashboard(),
+            'deru' => array_replace($this->officialDashboard(), ['role' => 'deru']),
             'official',
             'dao' => $this->officialDashboard(),
             'tanod' => $this->tanodDashboard($user),

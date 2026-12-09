@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\User;
+use App\Models\Employee;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -11,28 +12,46 @@ use Illuminate\Support\Facades\Schema;
 /** Shared official roster read/write model. Employee IDs and user IDs are not interchangeable. */
 final class OfficialRosterService
 {
-    public static function activeOfficials(): Builder
+    public static function activeOfficials(bool $deru = false): Builder
     {
-        return User::query()->whereIn('role', ['official', 'dao'])->where('is_active', true);
+        return User::query()->whereIn('role', $deru ? ['deru'] : ['official', 'dao'])->where('is_active', true);
     }
 
-    public static function onDutyCount(): int
+    public static function assignableResponders(bool $deru = false): Builder
+    {
+        return Employee::query()->active()
+            ->where('employee_type', $deru ? 'personnel' : 'official')
+            ->whereHas('user', fn ($q) => $q->whereIn('role', $deru ? ['deru'] : ['official', 'dao'])->where('is_active', true));
+    }
+
+    public static function onDutyCount(bool $deru = false): int
     {
         if (! Schema::hasTable('official_work_duty')) {
             return 0;
         }
 
         return DB::table('official_work_duty')->where('on_duty', true)
-            ->whereIn('user_id', self::activeOfficials()->select('id'))->count();
+            ->whereIn('user_id', self::activeOfficials($deru)->select('id'))->count();
     }
     public function setDuty(int $userId, bool $onDuty, ?int $barangayId): void
     {
         $now = now();
-        DB::table('official_work_duty')->upsert([[
-            'user_id' => $userId, 'barangay_id' => $barangayId,
-            'shift' => 'unspecified', 'on_duty' => $onDuty,
-            'created_at' => $now, 'updated_at' => $now,
-        ]], ['user_id'], ['barangay_id', 'on_duty', 'updated_at']);
+        DB::transaction(function () use ($userId, $onDuty, $barangayId, $now): void {
+            $actor = User::query()->whereKey($userId)->lockForUpdate()->firstOrFail();
+            if ($actor->isDeru()) {
+                abort_unless($actor->isActive(), 403);
+                // Existing personnel type is intentionally reused; the user role is authoritative.
+                Employee::query()->updateOrCreate(['user_id' => $userId], [
+                    'employee_type' => 'personnel', 'position' => 'DERU Responder',
+                    'department' => 'DERU', 'is_active' => true,
+                ]);
+            }
+            DB::table('official_work_duty')->upsert([[
+                'user_id' => $userId, 'barangay_id' => $barangayId,
+                'shift' => 'unspecified', 'on_duty' => $onDuty,
+                'created_at' => $now, 'updated_at' => $now,
+            ]], ['user_id'], ['barangay_id', 'on_duty', 'updated_at']);
+        });
     }
 
     public function dutyMap(array $userIds): Collection

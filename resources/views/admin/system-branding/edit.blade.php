@@ -141,7 +141,7 @@
         </div>
 
         <p class="mb-4 text-sm text-slate-600">
-            {{ $customAuthBackgroundUrl ? 'Using a DERU-uploaded image.' : 'Using the original default background.' }}
+            {{ $customAuthBackgroundUrl ? 'Using a Admin-uploaded image.' : 'Using the original default background.' }}
         </p>
 
         <form method="POST"

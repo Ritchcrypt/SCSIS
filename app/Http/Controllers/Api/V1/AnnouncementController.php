@@ -26,7 +26,8 @@ class AnnouncementController extends Controller
         $user = $request->user();
         abort_unless($user instanceof User, 401, 'Unauthenticated.');
 
-        $canManage = Gate::allows('create', Announcement::class);
+        $canCreate = Gate::allows('create', Announcement::class);
+        $canManage = $canCreate && ! $user->isDeru();
 
         $barangayTargetingReady = Schema::hasTable(
             'announcement_barangay'
@@ -35,43 +36,50 @@ class AnnouncementController extends Controller
 
         $query = Announcement::query()->with('poster');
 
-        if (! $canManage) {
-            if (Schema::hasColumn('announcements', 'is_active')) {
-                $query->where('is_active', true);
-            }
-
-            if (Schema::hasColumn('announcements', 'audience')) {
-                $query->whereIn(
-                    'audience',
-                    $this->allowedAudiencesForUser($user)
-                );
-            }
-
-            if ($barangayTargetingReady) {
-                if (empty($user->barangay_id)) {
-                    $query->whereDoesntHave(
-                        'targetBarangays'
-                    );
-                } else {
-                    $query->where(
-                        function ($visibilityQuery) use ($user): void {
-                            $visibilityQuery
-                                ->whereDoesntHave(
-                                    'targetBarangays'
-                                )
-                                ->orWhereHas(
-                                    'targetBarangays',
-                                    function ($barangayQuery) use ($user): void {
-                                        $barangayQuery->where(
-                                            'barangays.id',
-                                            (int) $user->barangay_id
-                                        );
-                                    }
-                                );
-                        }
-                    );
+        if (! $canManage && ! $user->isDeru()) {
+            $query->where(function ($scope) use ($user, $barangayTargetingReady): void {
+                if ($user->isDeru()) {
+                    $scope->where('posted_by', $user->id);
                 }
-            }
+                $scope->orWhere(function ($query) use ($user, $barangayTargetingReady): void {
+                    if (Schema::hasColumn('announcements', 'is_active')) {
+                        $query->where('is_active', true);
+                    }
+
+                    if (Schema::hasColumn('announcements', 'audience')) {
+                        $query->whereIn(
+                            'audience',
+                            $this->allowedAudiencesForUser($user)
+                        );
+                    }
+
+                    if ($barangayTargetingReady) {
+                        if (empty($user->barangay_id)) {
+                            $query->whereDoesntHave(
+                                'targetBarangays'
+                            );
+                        } else {
+                            $query->where(
+                                function ($visibilityQuery) use ($user): void {
+                                    $visibilityQuery
+                                        ->whereDoesntHave(
+                                            'targetBarangays'
+                                        )
+                                        ->orWhereHas(
+                                            'targetBarangays',
+                                            function ($barangayQuery) use ($user): void {
+                                                $barangayQuery->where(
+                                                    'barangays.id',
+                                                    (int) $user->barangay_id
+                                                );
+                                            }
+                                        );
+                                }
+                            );
+                        }
+                    }
+                });
+            });
         }
 
         $announcements = $query
@@ -91,13 +99,14 @@ class AnnouncementController extends Controller
                     'categories' => $this->optionList($this->categories()),
                     'priorities' => $this->optionList($this->priorities()),
                     'audiences' => $this->optionList($request->header('X-TabangNow-Workflow') === 'announcement-v1' ? array_diff_key($this->audiences(), ['tanod'=>true]) : $this->audiences()),
-                    'presets' => $canManage ? $this->presetOptions() : [],
+                    'presets' => $canCreate ? $this->presetOptions() : [],
                     'can_manage_presets' => $canManage && $user->isAdmin() && Schema::hasTable(\App\Support\WebsiteAnnouncementPresets::TABLE),
                 ],
                 'permissions' => [
-                    'can_create' => $canManage,
+                    'can_create' => $canCreate,
                     'can_edit' => $canManage && $user->isAdmin(),
-                    'can_attach_photo' => $canManage && $user->isAdmin(),
+                    'can_attach_photo' => $canCreate && $user->isAdmin(),
+                    'can_send_emergency_alert' => $canCreate && $user->isAdmin(),
                     'can_toggle' => $canManage,
                     'can_delete' => $canManage,
                 ],
@@ -345,6 +354,7 @@ class AnnouncementController extends Controller
                 'everyone', 'public', 'all' =>
                     $usersQuery->whereIn('role', [
                         'admin',
+                        'deru',
                         'official',
                         'dao',
                         'tanod',

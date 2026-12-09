@@ -209,7 +209,7 @@ class MobileEmergencyAlertController extends Controller
     {
         return $user->isAdmin()
             ? route('admin.mobile-sos.index')
-            : route('official.mobile-sos.index');
+            : route($user->isDeru() ? 'deru.mobile-sos.index' : 'official.mobile-sos.index');
     }
     private function authorizeResponder(Request $request): User
     {
@@ -217,9 +217,9 @@ class MobileEmergencyAlertController extends Controller
 
         abort_unless($user instanceof User, 403, 'Authentication is required.');
         abort_unless(
-            $user->isActive() && ($user->isAdmin() || $user->isOfficial()),
+            $user->isActive() && ($user->isAdmin() || $user->isOfficial() || $user->isDeru()),
             403,
-            'Only active DERU and Official accounts may manage Mobile SOS alerts.'
+            'Only active Admin and Official accounts may manage Mobile SOS alerts.'
         );
 
         return $user;

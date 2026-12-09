@@ -53,64 +53,71 @@ class AnnouncementController extends Controller
         }
 
         $query->when(
-            ! $canManageAnnouncements,
+            ! $canManageAnnouncements && ! $user->isDeru(),
             function ($query) use (
                 $user,
                 $barangayTargetingReady
             ): void {
-                $allowedAudiences =
-                    $this->allowedAudiencesForUser($user);
-
-                if (
-                    Schema::hasColumn(
-                        'announcements',
-                        'is_active'
-                    )
-                ) {
-                    $query->where('is_active', true);
-                }
-
-                if (
-                    Schema::hasColumn(
-                        'announcements',
-                        'audience'
-                    )
-                ) {
-                    $query->whereIn(
-                        'audience',
-                        $allowedAudiences
-                    );
-                }
-
-                if (! $barangayTargetingReady) {
-                    return;
-                }
-
-                if (empty($user->barangay_id)) {
-                    $query->whereDoesntHave(
-                        'targetBarangays'
-                    );
-
-                    return;
-                }
-
-                $query->where(
-                    function ($visibilityQuery) use ($user): void {
-                        $visibilityQuery
-                            ->whereDoesntHave(
-                                'targetBarangays'
-                            )
-                            ->orWhereHas(
-                                'targetBarangays',
-                                function ($barangayQuery) use ($user): void {
-                                    $barangayQuery->where(
-                                        'barangays.id',
-                                        (int) $user->barangay_id
-                                    );
-                                }
-                            );
+                $query->where(function ($scope) use ($user, $barangayTargetingReady): void {
+                    if ($user->isDeru()) {
+                        $scope->where('posted_by', $user->id);
                     }
-                );
+                    $scope->orWhere(function ($query) use ($user, $barangayTargetingReady): void {
+                        $allowedAudiences =
+                            $this->allowedAudiencesForUser($user);
+
+                        if (
+                            Schema::hasColumn(
+                                'announcements',
+                                'is_active'
+                            )
+                        ) {
+                            $query->where('is_active', true);
+                        }
+
+                        if (
+                            Schema::hasColumn(
+                                'announcements',
+                                'audience'
+                            )
+                        ) {
+                            $query->whereIn(
+                                'audience',
+                                $allowedAudiences
+                            );
+                        }
+
+                        if (! $barangayTargetingReady) {
+                            return;
+                        }
+
+                        if (empty($user->barangay_id)) {
+                            $query->whereDoesntHave(
+                                'targetBarangays'
+                            );
+
+                            return;
+                        }
+
+                        $query->where(
+                            function ($visibilityQuery) use ($user): void {
+                                $visibilityQuery
+                                    ->whereDoesntHave(
+                                        'targetBarangays'
+                                    )
+                                    ->orWhereHas(
+                                        'targetBarangays',
+                                        function ($barangayQuery) use ($user): void {
+                                            $barangayQuery->where(
+                                                'barangays.id',
+                                                (int) $user->barangay_id
+                                            );
+                                        }
+                                    );
+                            }
+                        );
+                    });
+                });
             }
         );
 
@@ -152,7 +159,7 @@ class AnnouncementController extends Controller
     public function store(Request $request, bool $mobileJson = false): RedirectResponse|\Illuminate\Http\JsonResponse
     {
         Gate::authorize('create', Announcement::class);
-        abort_if($request->hasFile('photo') && ! $request->user()->isAdmin(), 403);
+        abort_if($request->hasFile('photo') && ! ($request->user()->isAdmin()), 403);
 
         if (
             ! Schema::hasTable('announcement_barangay')
@@ -170,7 +177,7 @@ class AnnouncementController extends Controller
             $request->merge(\App\Support\WebsiteAnnouncementPresets::postingDefaults($picked['announcement_preset_key']));
         }
 
-        // A bulk emergency broadcast is an explicit DERU-only action, not a template side effect.
+        // Emergency publishing is explicit. Admin retains municipality-wide broadcast; DERU targets selected barangays.
         $request->validate(['resident_emergency_broadcast' => ['sometimes', 'boolean']]);
         $residentBroadcast = $request->boolean('resident_emergency_broadcast');
         if ($residentBroadcast) {
@@ -179,9 +186,11 @@ class AnnouncementController extends Controller
                 'category' => $request->input('category') === 'calamity' ? 'calamity' : 'emergency',
                 'priority' => 'emergency',
                 'audience' => 'residents',
-                'barangay_ids' => $this->officialBarangays()->pluck('id')->all(),
                 'activate_calamity_mode' => false,
             ]);
+            if ($request->user()->isAdmin()) {
+                $request->merge(['barangay_ids' => $this->officialBarangays()->pluck('id')->all()]);
+            }
         }
 
         $validated = $request->validate([
@@ -646,6 +655,7 @@ class AnnouncementController extends Controller
                         'role',
                         [
                             'admin',
+                            'deru',
                             'official',
                             'dao',
                             'tanod',
@@ -887,6 +897,7 @@ class AnnouncementController extends Controller
     {
         $routeName = match (strtolower((string) $user?->role)) {
             'admin' => 'admin.announcements.index',
+            'deru' => 'deru.announcements.index',
             'official',
             'dao' => 'official.announcements.index',
             'tanod' => 'tanod.announcements.index',
@@ -939,7 +950,7 @@ class AnnouncementController extends Controller
             'everyone' => 'Public / Everyone',
             'residents' => 'Residents Only',
             'official' => 'Officials Only',
-            'admin' => 'DERU Only',
+            'admin' => 'Admin Only',
         ];
     }
 

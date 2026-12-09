@@ -237,7 +237,7 @@ class ProfileController extends Controller
         $user = $this->authenticatedUser($request);
         $role = strtolower(trim((string) $user->role));
 
-        abort_unless(in_array($role, ['admin', 'official', 'dao', 'tanod', 'resident'], true), 403);
+        abort_unless(in_array($role, ['admin', 'official', 'dao', 'tanod', 'resident', 'deru'], true), 403);
 
         $validated = $request->validate([
             'current_password' => ['required', 'string'],

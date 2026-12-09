@@ -10,7 +10,7 @@
     $searchField = $searchField ?? 'all';
     $searchFields = $searchFields ?? \App\Models\MobileEmergencyAlert::SEARCH_FIELDS;
     $hasFilters = $searchName !== '' || $searchStatus !== '';
-    $indexRoute = $residentView ? 'resident.mobile-sos.index' : (auth()->user()->isAdmin() ? 'admin.mobile-sos.index' : 'official.mobile-sos.index');
+    $indexRoute = $residentView ? 'resident.mobile-sos.index' : (auth()->user()->isAdmin() ? 'admin.mobile-sos.index' : (auth()->user()->isDeru() ? 'deru.mobile-sos.index' : 'official.mobile-sos.index'));
 @endphp
 <div class="space-y-6">
     <div class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -68,7 +68,7 @@
 
     @unless($residentView)
     <div id="sosLiveStatus" role="status" hidden class="text-sm font-semibold text-red-700"
-         data-url="{{ route(auth()->user()->isAdmin() ? 'admin.mobile-sos.index' : 'official.mobile-sos.index', ['sos_pulse' => 1]) }}"
+         data-url="{{ route(auth()->user()->isAdmin() ? 'admin.mobile-sos.index' : (auth()->user()->isDeru() ? 'deru.mobile-sos.index' : 'official.mobile-sos.index'), ['sos_pulse' => 1]) }}"
          data-latest="{{ $pulse['latest'] }}" data-active="{{ $pulse['active'] }}">
         <span id="sosLiveText"></span>
         <a class="ml-2 underline" href="{{ route($indexRoute, array_filter(['q' => $searchName, 'status' => $searchStatus, 'search_field' => $searchField], fn ($value) => $value !== '')) }}">Refresh alerts</a>

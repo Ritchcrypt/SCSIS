@@ -45,6 +45,10 @@ class DashboardParityController extends DashboardController
             trim((string) ($data['user']['role'] ?? $request->user()?->role ?? ''))
         );
 
+        if ($role === 'deru') {
+            $data['summary']['critical_incidents'] = $this->criticalIncidentCount();
+        }
+
         if (in_array($role, ['official', 'dao'], true)) {
             $summary = is_array($data['summary'] ?? null)
                 ? $data['summary']
@@ -56,8 +60,8 @@ class DashboardParityController extends DashboardController
             $data['summary'] = $summary;
         }
 
-        if (in_array($role, ['admin', 'official', 'dao'], true)) {
-            $data['summary']['officials_on_duty'] = \App\Services\OfficialRosterService::onDutyCount();
+        if (in_array($role, ['admin', 'official', 'dao', 'deru'], true)) {
+            $data['summary']['officials_on_duty'] = \App\Services\OfficialRosterService::onDutyCount($role === 'deru');
         }
 
         $data['weather_feed'] = $this->weatherFeed();

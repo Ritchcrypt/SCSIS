@@ -31,6 +31,9 @@ Route::middleware(['web', 'auth', 'active.user'])->group(function (): void {
     Route::post('/admin/mobile-sos/emergency-types', [MobileEmergencyAlertController::class, 'manageEmergencyTypes'])
         ->middleware(['role:admin', 'throttle:30,1'])->name('admin.mobile-sos.emergency-types');
 
+    Route::get('/deru/mobile-sos', [MobileEmergencyAlertController::class, 'index'])
+        ->middleware('role:deru')->name('deru.mobile-sos.index');
+
     Route::get('/official/mobile-sos', [
         MobileEmergencyAlertController::class,
         'index',

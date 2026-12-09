@@ -7,7 +7,7 @@
 
     <div class="flex flex-wrap items-center justify-between gap-4">
         <div>
-            <p class="text-sm font-semibold uppercase tracking-widest text-blue-700">Announcements · DERU</p>
+            <p class="text-sm font-semibold uppercase tracking-widest text-blue-700">Announcements · Admin</p>
             <div class="tn-module-title-row">
     @include('components.module-back-button', ['href' => route('admin.announcements.index'), 'label' => 'Back to Announcements'])
     <h1 class="mt-1 text-2xl font-bold text-slate-900">Edit Published Announcement</h1>

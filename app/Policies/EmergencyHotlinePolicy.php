@@ -16,6 +16,7 @@ class EmergencyHotlinePolicy
     {
         return $user->hasRole([
             'admin',
+            'deru',
             'official',
             'dao',
             'tanod',

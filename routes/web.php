@@ -55,13 +55,15 @@ Route::get('/download/apk', [PublicDownloadController::class, 'apk'])
 */
 
 Route::middleware(['auth', 'active.user'])->group(function () {
+    Route::post('/current-location/barangay', \App\Http\Controllers\CurrentLocationController::class)
+        ->middleware(['role:admin,official,dao,resident,deru','throttle:20,1'])->name('current-location.barangay');
     Route::get('/system-branding/sidebar-background', [\App\Http\Controllers\SidebarBackgroundController::class,'show'])->name('sidebar-background.image');
     Route::post(
         '/notifications/delete-all',
         [\App\Http\Controllers\NotificationOpenController::class, 'destroyAll']
     )->middleware('throttle:10,1')->name('notifications.destroy-all');
 
-    Route::prefix('staff-chat')->name('staff-chat.')->middleware('role:admin,official,dao')->group(function () {
+    Route::prefix('staff-chat')->name('staff-chat.')->middleware('role:admin,official,dao,deru')->group(function () {
         Route::get('/contacts', [\App\Http\Controllers\StaffChatController::class, 'contacts'])
             ->middleware('throttle:90,1,staff-chat-read')->name('contacts');
         Route::get('/{peer}/avatar', [\App\Http\Controllers\StaffChatController::class, 'avatar'])
@@ -101,6 +103,7 @@ Route::middleware(['auth', 'active.user'])->group(function () {
 
         return match ($user?->role) {
             'admin' => redirect()->route('admin.dashboard'),
+            'deru' => redirect()->route('deru.dashboard'),
             'official', 'dao' => redirect()->route('official.dashboard'),
             'resident' => redirect()->route('resident.dashboard'),
             default => abort(403, 'Invalid user role.'),
@@ -477,6 +480,28 @@ Route::middleware(['auth', 'active.user', 'role:official,dao'])
 | Resident Routes
 |--------------------------------------------------------------------------
 */
+
+Route::middleware(['auth', 'active.user', 'role:deru'])
+    ->prefix('deru')->name('deru.')->group(function (): void {
+        Route::get('/dashboard', [RoleDashboardController::class, 'official'])->name('dashboard');
+        Route::get('/incidents', [IncidentController::class, 'index'])->name('incidents.index');
+        Route::get('/incidents/create', [IncidentController::class, 'create'])->name('incidents.create');
+        Route::post('/incidents', [IncidentController::class, 'store'])->name('incidents.store');
+        Route::get('/incidents/{incident}', [IncidentController::class, 'show'])->name('incidents.show');
+        Route::patch('/incidents/{incident}/status', [IncidentController::class, 'updateStatus'])->name('incidents.update-status');
+        Route::post('/incidents/{incident}/messages', [IncidentController::class, 'storeMessage'])->name('incidents.messages.store');
+        Route::get('/announcements', [AnnouncementController::class, 'index'])->name('announcements.index');
+        Route::get('/emergency-mode', [EmergencyModeController::class, 'index'])->name('emergency-mode.index');
+        Route::get('/map', [BarangayMapController::class, 'index'])->name('map.index');
+        Route::get('/roster', [\App\Http\Controllers\OfficialOperationsController::class, 'roster'])->name('roster.index');
+        Route::patch('/roster/duty', [\App\Http\Controllers\OfficialOperationsController::class, 'duty'])->middleware('throttle:20,1')->name('roster.duty');
+        Route::match(['post', 'patch'], '/incidents/{incident}/escalate', [IncidentController::class, 'escalate'])->name('incidents.escalate');
+        Route::post('/incidents/{incident}/escalation-agencies', [IncidentController::class, 'updateEscalationAgencies'])->name('incidents.agencies.update');
+        Route::post('/barangays/quick-store', [IncidentController::class, 'quickStoreBarangay'])->name('barangays.quick-store');
+        Route::delete('/barangays/{barangayId}/quick-delete', [IncidentController::class, 'quickDeleteBarangay'])->name('barangays.quick-delete');
+        Route::post('/incident-categories/quick-store', [IncidentController::class, 'quickStoreCategory'])->name('incident-categories.quick-store');
+        Route::delete('/incident-categories/{categoryId}/quick-delete', [IncidentController::class, 'quickDeleteCategory'])->name('incident-categories.quick-delete');
+    });
 
 Route::middleware(['auth', 'active.user', 'role:resident'])
     ->prefix('resident')

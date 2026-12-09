@@ -40,7 +40,7 @@ class WebsiteDistressSignalController extends Controller
     private function receipt(Request $request): ?MobileEmergencyAlert
     {
         $user = $request->user();
-        if ($user instanceof User && $user->isActive() && ($user->isResident() || $user->isAdmin() || $user->isOfficial()) && $request->filled('receipt_id')) {
+        if ($user instanceof User && $user->isActive() && ($user->isResident() || $user->isAdmin() || $user->isOfficial() || $user->isDeru()) && $request->filled('receipt_id')) {
             $id = $request->input('receipt_id');
             if (is_scalar($id) && ctype_digit((string) $id)) {
                 $mobile = MobileEmergencyAlert::query()->whereKey($id)->where('source', 'mobile')->where('user_id', $user->id)
@@ -110,7 +110,7 @@ class WebsiteDistressSignalController extends Controller
         }
         // All active website roles use the same reporting form inside their module.
         $useModule = $user instanceof User && $user->isActive()
-            && ($user->isAdmin() || $user->isOfficial() || $user->isResident());
+            && ($user->isAdmin() || $user->isOfficial() || $user->isResident() || $user->isDeru());
 
         // An explicitly requested receipt must never silently fall through to a new report.
         if ($request->boolean('receipt') && !$receipt) abort(404);
@@ -476,6 +476,7 @@ class WebsiteDistressSignalController extends Controller
                                 'role',
                                 [
                                     'admin',
+                                    'deru',
                                     'official',
                                     'dao',
                                 ]

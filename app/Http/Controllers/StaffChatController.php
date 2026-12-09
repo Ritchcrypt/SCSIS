@@ -17,10 +17,10 @@ final class StaffChatController extends Controller
 
     private function rolesFor(User $actor): array
     {
-        abort_unless($actor->isActive() && ($actor->isAdmin() || $actor->isOfficial()), 403);
+        abort_unless($actor->isActive() && ($actor->isAdmin() || $actor->isOfficial() || $actor->isDeru()), 403);
 
         // Any active staff member can contact any other active staff member.
-        return ['admin', 'official', 'dao'];
+        return ['admin', 'official', 'dao', 'deru'];
     }
 
     private function contactsQuery(User $actor): Builder
@@ -127,7 +127,7 @@ final class StaffChatController extends Controller
                     'photo_url' => $hasPhoto && !empty($person->profile_photo_path)
                         ? route('staff-chat.avatar', ['peer' => $person->id, 'v' => substr(hash('sha256', $person->profile_photo_path), 0, 16)], false)
                         : null,
-                    'role' => $person->role === 'admin' ? 'DERU' : 'Official',
+                    'role' => \App\Support\WebsiteRoleLabel::format($person->role === 'dao' ? 'official' : $person->role),
                     'online' => $hasPresence ? (bool) $online : null,
                     'unread' => 0,
                     'latest_unread_id' => 0,

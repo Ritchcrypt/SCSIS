@@ -42,7 +42,7 @@
     }
 
     if ($role === 'dao') { $role = 'official'; }
-    $allowedRoles = ['admin', 'official', 'resident'];
+    $allowedRoles = ['admin', 'deru', 'official', 'resident'];
     $routePrefix = in_array($role, $allowedRoles, true) ? $role . '.' : 'admin.';
 
     $indexRouteName = Route::has($routePrefix . 'incidents.index')
@@ -200,7 +200,7 @@ $barangayMapSearch = $locationAddress !== 'No exact location provided'
 
 $tnMapUser = auth()->user();
 $tnMapRoute = $tnMapUser?->isAdmin() ? 'admin.map.index'
-    : ($tnMapUser?->isOfficial() ? 'official.map.index' : null);
+    : ($tnMapUser?->isDeru() ? 'deru.map.index' : ($tnMapUser?->isOfficial() ? 'official.map.index' : null));
 $barangayMapUrl = $tnMapRoute && \Illuminate\Support\Facades\Gate::allows('viewBarangayMap') && Route::has($tnMapRoute)
     ? route($tnMapRoute, ['incident' => $incident->id])
     : null;
@@ -278,14 +278,14 @@ $barangayMapUrl = $tnMapRoute && \Illuminate\Support\Facades\Gate::allows('viewB
         ?? data_get($incident, 'incidentMessages')
         ?? collect();
 $canUpdateIncident = $updateStatusUrl
-    && in_array($role, ['admin', 'official', 'dao'], true)
+    && in_array($role, ['admin', 'official', 'dao', 'deru'], true)
     && (auth()->user()?->can('update', $incident) ?? false);
 
-$canAssignResponder = in_array($role, ['admin', 'official', 'dao'], true);
+$canAssignResponder = in_array($role, ['admin', 'official', 'dao', 'deru'], true);
 $canAssessSeverity = (auth()->user()?->isAdmin() ?? false);
 
 $canEscalateIncident = $escalateUrl
-    && in_array($role, ['admin', 'official', 'dao'], true)
+    && in_array($role, ['admin', 'official', 'dao', 'deru'], true)
     && (auth()->user()?->can('escalate', $incident) ?? false);
 
 $canOpenBarangayMap = (bool) $barangayMapUrl;
@@ -618,8 +618,8 @@ $agencyOptions = $agencyOptions ?? [
                         @if ($canAssignResponder)
                             <div>
                                 <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-                                    <label for="assigned_to" class="block text-sm font-semibold text-slate-700">Response official</label>
-                                    @if(auth()->user()->isOfficial()) <a href="{{ route('official.roster.index') }}" class="text-xs font-semibold text-blue-700 underline">Official Roster</a> @endif
+                                    <label for="assigned_to" class="block text-sm font-semibold text-slate-700">{{ $role === 'deru' ? 'DERU responder' : 'Response official' }}</label>
+                                    @if(auth()->user()->isOfficial()) <a href="{{ route('official.roster.index') }}" class="text-xs font-semibold text-blue-700 underline">Official Roster</a> @elseif(auth()->user()->isDeru()) <a href="{{ route('deru.roster.index') }}" class="text-xs font-semibold text-blue-700 underline">DERU Roster</a> @endif
                                 </div>
                                 <select id="assigned_to" name="assigned_to" class="w-full rounded-xl border border-slate-300 px-4 py-2.5 text-sm">
                                     <option value="keep" @selected($errors->has('tn_incident_revision') || old('assigned_to', 'keep') === 'keep')>Current: {{ $incident->assignedTanod?->user?->name ?? ($incident->assigned_to ? "Official #".$incident->assigned_to : "Unassigned") }}</option>

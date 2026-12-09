@@ -13,7 +13,7 @@
         --tn-ui-panel-shadow: 0 12px 34px rgb(15 23 42 / .22);
     }
 
-    /* One shell for DERU, Official and Resident. Keep sidebar state/animation. */
+    /* One shell for Admin, Official and Resident. Keep sidebar state/animation. */
     html[data-theme] #adminMainContent { min-width: 0; }
     html[data-theme] #adminMainContent > header {
         padding-inline: var(--tn-ui-header-gutter);

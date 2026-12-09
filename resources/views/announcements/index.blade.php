@@ -15,6 +15,7 @@
     | Residents can only view announcements.
     */
     $canManageAnnouncements = in_array($role, ['admin', 'official', 'dao'], true);
+    $canPostAnnouncements = $canManageAnnouncements;
 
     $categoryStyles = [
         'advisory' => 'bg-blue-100 text-blue-700 border-blue-200',
@@ -62,7 +63,7 @@
 
         </div>
 
-        @if ($canManageAnnouncements && $storeRouteName)
+        @if ($canPostAnnouncements && $storeRouteName)
             <button type="button"
                     onclick="openAnnouncementModal()"
                     class="inline-flex items-center justify-center rounded-xl bg-blue-950 px-5 py-3 text-sm font-bold text-white shadow-sm hover:bg-blue-900">
@@ -78,7 +79,7 @@
         </div>
     @endif
 
-    @if ($canManageAnnouncements && $errors->any())
+    @if ($canPostAnnouncements && $errors->any())
         <div class="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
             <p class="font-bold">Please fix the following errors:</p>
 
@@ -276,7 +277,7 @@
     @endif
 </div>
 
-@if ($canManageAnnouncements && $storeRouteName)
+@if ($canPostAnnouncements && $storeRouteName)
     {{-- Post Announcement Modal --}}
     <div id="announcementModal" class="fixed inset-0 z-50 {{ session('tn_announcement_manage') || ($errors->any() && old('_tn_announcement_form') === 'create') ? 'flex' : 'hidden' }} items-center justify-center bg-black/40 p-4">
         <div class="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
@@ -353,8 +354,16 @@
                         </div>
                     @else
                         <div class="mt-4 flex flex-wrap items-center justify-between gap-3">
-                            <span class="text-xs font-semibold text-slate-600">Choose the barangays to receive this announcement</span>
-                            <div class="flex items-center gap-2" aria-label="Barangay selection actions">
+                            <span class="text-xs font-semibold text-slate-600">Automatically detects your current barangay</span>
+                            <div class="flex flex-wrap items-center gap-2" aria-label="Barangay selection actions">
+                                <button type="button" id="tnAnnouncementGps" onclick="locateAnnouncementBarangay()" class="rounded-lg border border-blue-300 bg-white px-3 py-1.5 text-xs font-bold text-blue-800">Refresh Location</button>
+                            </div>
+                        </div>
+                        <p id="tnAnnouncementGpsStatus" role="status" aria-live="polite" class="mt-2 text-xs text-slate-600">Finding your current barangay when opened.</p>
+                        <p id="tnAnnouncementTargetSummary" class="mt-2 text-sm font-semibold text-slate-800"></p>
+                        <details id="tnAnnouncementManual" class="mt-3">
+                            <summary class="cursor-pointer text-xs font-semibold text-slate-600">Change target barangays manually</summary>
+                            <div class="mt-3 flex flex-wrap gap-2">
                                 <button type="button"
                                         onclick="setAnnouncementBarangaySelection(true)"
                                         class="rounded-lg border border-blue-300 bg-white px-3 py-1.5 text-xs font-bold text-blue-800 transition hover:bg-blue-100">
@@ -366,7 +375,6 @@
                                     Clear
                                 </button>
                             </div>
-                        </div>
                         <div id="announcementTargetBarangays"
                              class="mt-3 grid max-h-72 gap-2 overflow-y-auto rounded-xl border border-blue-100 bg-white p-4 sm:grid-cols-2">
                             @foreach ($barangays as $barangay)
@@ -390,6 +398,7 @@
                                 </label>
                             @endforeach
                         </div>
+                        </details>
                     @endif
 
                     @error('barangay_ids')
@@ -428,7 +437,7 @@
                            class="h-5 w-5 rounded border-blue-300 text-blue-600 focus:ring-blue-500">
                 </label>
 
-                @if ($role === 'admin')
+                @if (in_array($role, ['admin'], true))
                     @include('components.announcement-photo-input', ['announcement' => null])
                 @endif
 
@@ -443,7 +452,7 @@
                             class="rounded-xl bg-blue-950 px-5 py-2 text-sm font-bold text-white hover:bg-blue-900">
                         Post Announcement
                     </button>
-                    @if ($role === 'admin' && $barangayTargetingReady && $barangays->isNotEmpty())
+                    @if (in_array($role, ['admin'], true) && $barangayTargetingReady && $barangays->isNotEmpty())
                         <button type="submit" name="resident_emergency_broadcast" value="1"
                                 class="rounded-xl bg-red-700 px-5 py-2 text-sm font-bold text-white hover:bg-red-800">
                             Send Emergency Alert to Residents
@@ -454,7 +463,69 @@
         </div>
     </div>
 
+    @include('components.current-location-script')
     <script>
+        let tnAnnouncementGpsSequence = 0;
+        let tnAnnouncementGpsBusy = false;
+        let tnAnnouncementGpsAttempted = false;
+        function announcementTargetBoxes() {
+            return [...document.querySelectorAll('#announcementTargetBarangays input[name="barangay_ids[]"]')];
+        }
+        function updateAnnouncementTargetSummary() {
+            const summary = document.getElementById('tnAnnouncementTargetSummary');
+            if (!summary) return;
+            const selected = announcementTargetBoxes().filter(box => box.checked && !box.disabled);
+            summary.textContent = selected.length ? 'Recipients: ' + selected.map(box => box.closest('label')?.textContent.trim() || box.value).join(', ') : 'No target barangay selected.';
+        }
+        async function locateAnnouncementBarangay(automatic = false) {
+            const button = document.getElementById('tnAnnouncementGps');
+            const status = document.getElementById('tnAnnouncementGpsStatus');
+            const boxes = announcementTargetBoxes();
+            if (!button || !status || !boxes.length || tnAnnouncementGpsBusy) return;
+            if (automatic && (tnAnnouncementGpsAttempted || boxes.some(box => box.checked))) return;
+            tnAnnouncementGpsAttempted = true;
+            const sequence = ++tnAnnouncementGpsSequence;
+            const snapshot = boxes.map(box => box.checked).join(',');
+            const current = () => sequence === tnAnnouncementGpsSequence && snapshot === boxes.map(box => box.checked).join(',');
+            tnAnnouncementGpsBusy = true;
+            button.disabled = true;
+            status.textContent = 'Finding your current barangay…';
+            try {
+                let accuracy = null;
+                let cached = false;
+                const match = await window.tnCurrentLocation(button.closest('form'), (_lat, _lng, meters, lastKnown) => { accuracy = Math.ceil(meters); cached = lastKnown; return current(); }, 'announcement');
+                if (!current()) return;
+                const target = boxes.find(box => !box.disabled && box.value === String(match?.id));
+                if (!target) { status.textContent = 'No matching Dao barangay for this location' + (accuracy === null ? '' : ' (±' + accuracy + ' m)') + '. Retry or choose the intended barangay.'; document.getElementById('tnAnnouncementManual').open = true; return; }
+                if (automatic && boxes.some(box => box.checked)) return;
+                const needsConfirmation = cached || accuracy > 75 || match.requires_confirmation !== false;
+                if (needsConfirmation || boxes.some(box => box.checked && box !== target)) {
+                    const description = (cached ? 'Last-known device location' : 'Device location') + ' (±' + accuracy + ' m) suggests ' + match.name + '. Boundaries and device location may be approximate.';
+                    status.textContent = description;
+                    if (!window.confirm(description + '\n\nUse ' + match.name + ' as the target barangay? This will replace any existing target selection. No announcement will be sent yet.')) {
+                        status.textContent = 'Suggested barangay: ' + match.name + '. Not selected. Existing targets are unchanged.';
+                        document.getElementById('tnAnnouncementManual').open = true;
+                        return;
+                    }
+                }
+                if (!current()) return;
+                boxes.forEach(box => { if (!box.disabled) { box.checked = box === target; box.dispatchEvent(new Event('change', {bubbles:true})); } });
+                status.textContent = (needsConfirmation ? 'Confirmed suggested barangay: ' : 'Detected barangay: ') + match.name + '. Announcement will go to the selected recipients.';
+                document.getElementById('tnAnnouncementManual').open = false;
+                updateAnnouncementTargetSummary();
+            } catch (error) { if (current()) { status.textContent = error.message || 'Location unavailable. Select manually.'; document.getElementById('tnAnnouncementManual').open = true; } }
+            finally { tnAnnouncementGpsBusy = false; button.disabled = false; }
+        }
+        document.getElementById('announcementTargetBarangays')?.addEventListener('change', () => { ++tnAnnouncementGpsSequence; updateAnnouncementTargetSummary(); });
+        const tnAnnouncementForm = document.getElementById('tnAnnouncementGps')?.closest('form');
+        tnAnnouncementForm?.addEventListener('submit', event => {
+            if (!tnAnnouncementGpsBusy && announcementTargetBoxes().some(box => box.checked && !box.disabled)) return;
+            event.preventDefault();
+            document.getElementById('tnAnnouncementGpsStatus').textContent = tnAnnouncementGpsBusy ? 'Wait for location detection to finish.' : 'Retry location or select the intended barangay before posting.';
+            if (!tnAnnouncementGpsBusy) document.getElementById('tnAnnouncementManual').open = true;
+        }, true);
+        tnAnnouncementForm?.addEventListener('tn:draft-restored', updateAnnouncementTargetSummary);
+        updateAnnouncementTargetSummary();
         // Presentation-only helper. Never submits the announcement form or
         // touches calamity, weather-feed, audience or notification settings.
         function setAnnouncementBarangaySelection(checked) {
@@ -500,7 +571,7 @@
                     audience.value = 'residents';
                     audience.dispatchEvent(new Event('change', {bubbles:true}));
                 }
-                setAnnouncementBarangaySelection(true);
+                // Do not broadcast to every barangay merely by selecting a template.
             }
             // Template selection never changes either independent checkbox.
         }
@@ -539,6 +610,9 @@
 
             modal.classList.remove('hidden');
             modal.classList.add('flex');
+            tnAnnouncementGpsAttempted = false;
+            updateAnnouncementTargetSummary();
+            void locateAnnouncementBarangay(true);
         }
 
         function closeAnnouncementModal() {
@@ -548,6 +622,7 @@
                 return;
             }
 
+            ++tnAnnouncementGpsSequence;
             modal.classList.add('hidden');
             modal.classList.remove('flex');
         }

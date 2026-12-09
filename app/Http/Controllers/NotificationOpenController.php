@@ -202,6 +202,7 @@ class NotificationOpenController extends Controller
     private function announcementUrl(string $role): string
     {
         $routeName = match ($role) {
+            'deru' => 'deru.announcements.index',
             'admin' => Route::has('admin.announcements.index')
                 ? 'admin.announcements.index'
                 : null,
@@ -272,6 +273,7 @@ class NotificationOpenController extends Controller
 
         if ($sourceId && $this->recordExists('incidents', $sourceId)) {
             $routeName = match ($role) {
+                'deru' => 'deru.incidents.show',
                 'admin' => Route::has('admin.incidents.show')
                     ? 'admin.incidents.show'
                     : null,
@@ -294,6 +296,7 @@ class NotificationOpenController extends Controller
         }
 
         return match ($role) {
+            'deru' => route('deru.incidents.index'),
             'admin' => Route::has('admin.incidents.index')
                 ? route('admin.incidents.index')
                 : $this->dashboardUrl($role),
@@ -369,6 +372,7 @@ class NotificationOpenController extends Controller
     private function dashboardUrl(string $role): string
     {
         $routeName = match ($role) {
+            'deru' => 'deru.dashboard',
             'admin' => Route::has('admin.dashboard')
                 ? 'admin.dashboard'
                 : null,

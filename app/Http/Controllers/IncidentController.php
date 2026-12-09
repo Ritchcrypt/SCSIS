@@ -270,12 +270,9 @@ $statuses = Status::active()
             ->ordered()
             ->get();
 
-        $tanods = ($request->user()->isAdmin() || $request->user()->isOfficial())
-            ? Employee::query()
+        $tanods = ($request->user()->isAdmin() || $request->user()->isOfficial() || $request->user()->isDeru())
+            ? \App\Services\OfficialRosterService::assignableResponders($request->user()->isDeru())
                 ->with('user')
-                ->officials()
-                ->whereHas('user', fn ($q) => $q->whereIn('role', ['official', 'dao'])->where('is_active', true))
-                ->active()
                 ->orderBy('id')
                 ->get()
             : collect();
@@ -391,7 +388,7 @@ $initialStatus = Status::query()
                 ->withInput()
                 ->with(
                     'error',
-                    'Incident status configuration is unavailable. Please contact DERU.'
+                    'Incident status configuration is unavailable. Please contact Admin.'
                 );
         }
 
@@ -596,6 +593,7 @@ $this->recordOperationalActivity(
 
 
         $showRoute = match ($user->role) {
+            'deru' => 'deru.incidents.show',
             'resident' => Route::has('resident.incidents.show') ? 'resident.incidents.show' : null,
             'admin' => Route::has('admin.incidents.show') ? 'admin.incidents.show' : null,
             'official', 'dao' => Route::has('official.incidents.show') ? 'official.incidents.show' : null,
@@ -651,7 +649,7 @@ $this->recordOperationalActivity(
         if ($request->input('assigned_to') === 'keep') {
             $request->request->remove('assigned_to');
         }
-        if ($user->isAdmin() || $user->isOfficial()) {
+        if ($user->isAdmin() || $user->isOfficial() || $user->isDeru()) {
             $rules['assigned_to'] = [
                 'nullable',
                 'integer',
@@ -703,7 +701,7 @@ $validated = $request->validate($rules);
         $requestedAssignedTo = null;
         $assignmentWasSubmitted = false;
 
-        if (($user->isAdmin() || $user->isOfficial()) && array_key_exists('assigned_to', $validated)) {
+        if (($user->isAdmin() || $user->isOfficial() || $user->isDeru()) && array_key_exists('assigned_to', $validated)) {
             $assignmentWasSubmitted = true;
 
             $requestedAssignedTo = $validated['assigned_to'] !== null
@@ -711,16 +709,13 @@ $validated = $request->validate($rules);
                 : null;
 
             if ($requestedAssignedTo !== null) {
-                $assignedTanodExists = Employee::query()
-                    ->officials()
-                ->whereHas('user', fn ($q) => $q->whereIn('role', ['official', 'dao'])->where('is_active', true))
-                    ->active()
+                $assignedTanodExists = \App\Services\OfficialRosterService::assignableResponders($user->isDeru())
                     ->whereKey($requestedAssignedTo)
                     ->exists();
 
                 if (! $assignedTanodExists) {
                     throw ValidationException::withMessages([
-                        'assigned_to' => 'The selected responder must be an active barangay official.',
+                        'assigned_to' => ($request->user()->isDeru() ? 'The selected responder must be an active DERU responder.' : 'The selected responder must be an active barangay official.'),
                     ]);
                 }
             }
@@ -1485,7 +1480,7 @@ $validated = $request->validate($rules);
         $incident->loadMissing(['reporter', 'assignedTanod.user']);
 
         $managementUserIds = User::query()
-            ->whereIn('role', ['admin', 'official', 'dao'])
+            ->whereIn('role', ['admin', 'official', 'dao', 'deru'])
             ->when(Schema::hasColumn('users', 'is_active'), function ($query) {
                 $query->where('is_active', true);
             })
@@ -1528,7 +1523,7 @@ $validated = $request->validate($rules);
 
         $assignedTanodUser = $incident->assignedTanod?->user;
 
-        if (! $assignedTanodUser || ! $assignedTanodUser->isOfficial() || ! $assignedTanodUser->isActive()) {
+        if (! $assignedTanodUser || (! $assignedTanodUser->isOfficial() && ! $assignedTanodUser->isDeru()) || ! $assignedTanodUser->isActive()) {
             return;
         }
 
@@ -1870,7 +1865,7 @@ $validated = $request->validate($rules);
         $incident->loadMissing(['category', 'reporter']);
 
         $receiverIds = User::query()
-            ->whereIn('role', ['admin', 'official', 'dao'])
+            ->whereIn('role', ['admin', 'official', 'dao', 'deru'])
             ->when(Schema::hasColumn('users', 'is_active'), function ($query) {
                 $query->where('is_active', true);
             })

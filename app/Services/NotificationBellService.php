@@ -474,7 +474,7 @@ class NotificationBellService
 
         if (
             $type === 'mobile_emergency'
-            && in_array($role, ['admin', 'official', 'dao'], true)
+            && in_array($role, ['admin', 'official', 'dao', 'deru'], true)
             && ! empty($notification->source_id)
             && Route::has('emergency-alerts.show')
         ) {
@@ -558,6 +558,7 @@ class NotificationBellService
     {
         $prefix = match ($role) {
             'admin' => 'admin',
+            'deru' => 'deru',
             'official', 'dao' => 'official',
             'tanod' => 'tanod',
             'resident' => 'resident',
@@ -586,6 +587,7 @@ class NotificationBellService
     {
         $routeName = match ($role) {
             'admin' => Route::has('admin.dashboard') ? 'admin.dashboard' : null,
+            'deru' => Route::has('deru.dashboard') ? 'deru.dashboard' : null,
             'official', 'dao' => Route::has('official.dashboard') ? 'official.dashboard' : null,
             'tanod' => Route::has('tanod.dashboard') ? 'tanod.dashboard' : null,
             'resident' => Route::has('resident.dashboard') ? 'resident.dashboard' : null,

@@ -44,6 +44,10 @@ class EnsureApiUserIsActive
             ], 403);
         }
 
+        if ($user->isDeru() && ($request->is('api/v1/tanod-*') || $request->is('api/v1/tanod-*/*'))) {
+            return response()->json(['message' => 'Legacy module unavailable for DERU.'], 403);
+        }
+
         return $next($request);
     }
 }

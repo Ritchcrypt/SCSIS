@@ -50,13 +50,12 @@ class IncidentController extends Controller
 
     private function usesOfficialWorkflow(Request $request): bool
     {
-        return $request->header('X-TabangNow-Workflow') === 'official-v1';
+        return $request->user()?->isDeru() || $request->header('X-TabangNow-Workflow') === 'official-v1';
     }
 
-    private function officialResponders(): EloquentBuilder
+    private function officialResponders(bool $deru = false): EloquentBuilder
     {
-        return Employee::query()->officials()->active()
-            ->whereHas('user', fn ($query) => $query->whereIn('role', ['official', 'dao'])->where('is_active', true));
+        return \App\Services\OfficialRosterService::assignableResponders($deru);
     }
 
     public function index(Request $request): JsonResponse
@@ -394,7 +393,7 @@ class IncidentController extends Controller
         $canUpdate = Gate::allows('update', $incident);
         $officialWorkflow = $this->usesOfficialWorkflow($request);
         $canAssign = $officialWorkflow
-            ? $canUpdate && ($user->isAdmin() || $user->isOfficial())
+            ? $canUpdate && ($user->isAdmin() || $user->isOfficial() || $user->isDeru())
             : Gate::allows('assign', $incident);
         $canEscalate = Gate::allows('escalate', $incident);
         $canMessage = Gate::allows('addMessage', $incident);
@@ -421,7 +420,7 @@ class IncidentController extends Controller
             : collect();
 
         $responders = $canAssign
-            ? ($officialWorkflow ? $this->officialResponders() : Employee::query()->tanods()->active())
+            ? ($officialWorkflow ? $this->officialResponders($request->user()->isDeru()) : Employee::query()->tanods()->active())
                 ->with('user:id,name')
                 ->orderBy('id')
                 ->get()
@@ -565,7 +564,7 @@ class IncidentController extends Controller
                 'Please provide the incident location or landmark.',
         ]);
 
-        // Legacy mobile clients may send a proposed priority. Only DERU assesses severity.
+        // Legacy mobile clients may send a proposed priority. Only Admin assesses severity.
         $validated['_severity_assessed'] = $user->isAdmin() && ! empty($validated['priority']);
         $validated['priority'] = $validated['_severity_assessed'] ? $validated['priority'] : 'low';
 
@@ -842,7 +841,7 @@ class IncidentController extends Controller
             : ['prohibited'];
 
         $officialWorkflow = $this->usesOfficialWorkflow($request);
-        $canAssign = $user->isAdmin() || ($officialWorkflow && $user->isOfficial());
+        $canAssign = $user->isAdmin() || ($officialWorkflow && ($user->isOfficial() || $user->isDeru()));
         if ($canAssign) {
             $rules['assigned_to'] = [
                 'nullable',
@@ -885,14 +884,14 @@ class IncidentController extends Controller
                     : null;
 
             if ($requestedAssignedTo !== null) {
-                $responderExists = ($officialWorkflow ? $this->officialResponders() : Employee::query()->tanods()->active())
+                $responderExists = ($officialWorkflow ? $this->officialResponders($request->user()->isDeru()) : Employee::query()->tanods()->active())
                     ->whereKey($requestedAssignedTo)
                     ->exists();
 
                 if (! $responderExists) {
                     throw ValidationException::withMessages([
                         'assigned_to' =>
-                            $officialWorkflow ? 'The selected responder must be an active barangay official.' : 'The selected responder must be an active barangay tanod.',
+                            $officialWorkflow ? ($request->user()->isDeru() ? 'The selected responder must be an active DERU responder.' : 'The selected responder must be an active barangay official.') : 'The selected responder must be an active barangay tanod.',
                     ]);
                 }
             }
@@ -921,8 +920,8 @@ class IncidentController extends Controller
                 throw ValidationException::withMessages(['status_id' => 'Use Escalate Incident to escalate this report.']);
             }
             if ($officialWorkflow && $assignmentWasSubmitted && $requestedAssignedTo !== null
-                && ! $this->officialResponders()->whereKey($requestedAssignedTo)->exists()) {
-                throw ValidationException::withMessages(['assigned_to' => 'The selected responder must be an active barangay official.']);
+                && ! $this->officialResponders($request->user()->isDeru())->whereKey($requestedAssignedTo)->exists()) {
+                throw ValidationException::withMessages(['assigned_to' => ($request->user()->isDeru() ? 'The selected responder must be an active DERU responder.' : 'The selected responder must be an active barangay official.')]);
             }
 
             $oldAssignedTo =
@@ -948,7 +947,7 @@ class IncidentController extends Controller
                     $newAssignedTo;
             }
 
-            // Severity is assessed by DERU only; a missing priority preserves the previous assessment.
+            // Severity is assessed by Admin only; a missing priority preserves the previous assessment.
             if ($request->user()->isAdmin() && ! empty($validated['priority'])) {
                 $priority = $validated['priority'];
                 if ((bool) $lockedIncident->severity_needs_assessment || $lockedIncident->priority !== $priority
@@ -2181,7 +2180,7 @@ class IncidentController extends Controller
         $receiverIds = User::query()
             ->whereIn(
                 'role',
-                ['admin', 'official', 'dao']
+                ['admin', 'official', 'dao', 'deru']
             )
             ->when(
                 Schema::hasColumn('users', 'is_active'),
@@ -2334,7 +2333,7 @@ class IncidentController extends Controller
         $managementUserIds = User::query()
             ->whereIn(
                 'role',
-                ['admin', 'official', 'dao']
+                ['admin', 'official', 'dao', 'deru']
             )
             ->when(
                 Schema::hasColumn('users', 'is_active'),

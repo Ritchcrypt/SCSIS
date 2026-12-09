@@ -24,7 +24,7 @@
     }
 
     if ($role === 'dao') { $role = 'official'; }
-    $allowedRoles = ['admin', 'official', 'resident'];
+    $allowedRoles = ['admin', 'official', 'resident', 'deru'];
     $routePrefix = in_array($role, $allowedRoles, true) ? $role . '.' : 'resident.';
 
     $storeRouteName = Route::has($routePrefix . 'incidents.store')
@@ -45,7 +45,7 @@
         $routePrefix . 'incident-categories.quick-delete';
 
     $canManageIncidentCategories =
-        in_array($role, ['admin', 'official'], true)
+        in_array($role, ['admin', 'official', 'deru'], true)
         && Route::has($categoryStoreRouteName)
         && Route::has($categoryDeleteRouteName);
 
@@ -126,7 +126,7 @@
                         @else
                             <div class="min-w-0 text-sm">
                                 <p class="font-semibold text-slate-700">Severity assessment</p>
-                                <p class="mt-1 text-slate-600">Pending assessment by DERU.</p>
+                                <p class="mt-1 text-slate-600">Pending assessment by Admin.</p>
                             </div>
                         @endif
                     </div>
@@ -194,7 +194,7 @@
                         </select>
                         @error('barangay_id') <p class="mt-1 text-sm text-red-600">{{ $message }}</p> @enderror
                     </div>
-                    @if (in_array($role, ['admin', 'official'], true))
+                    @if (in_array($role, ['admin', 'official', 'deru'], true))
                         <details class="tn-report-reference">
                             <summary>Manage barangays</summary>
                             <div class="mt-3 space-y-3">
@@ -222,6 +222,7 @@
                     @endif
                     <div class="flex flex-wrap items-center justify-between gap-2">
                         <p class="text-sm font-semibold text-slate-700">Pin Incident Location</p>
+                        <button type="button" id="tnIncidentGps" onclick="useIncidentCurrentLocation()" class="tn-report-small-action">Use My Current Location</button>
                         <button type="button" onclick="clearIncidentMapPin()" class="tn-report-small-action">Clear Pin</button>
                     </div>
                     <div id="incidentCreateMap" class="relative isolate w-full overflow-hidden rounded-xl border border-slate-200" style="height:clamp(250px,32vh,340px);z-index:0!important;contain:paint;"></div>
@@ -325,7 +326,7 @@
             })();
         </script>
     </form>
-    @if (in_array($role, ['admin', 'official'], true))
+    @if (in_array($role, ['admin', 'official', 'deru'], true))
     <form
         id="quickAddBarangayForm"
         method="POST"
@@ -364,6 +365,7 @@
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 
+@include('components.current-location-script')
 <script>
     const incidentCreateMapCenter = [11.3945, 122.6858];
 
@@ -385,6 +387,53 @@
     @include('components.dao-boundary-overlay', ['tnBoundaryMap' => 'incidentCreateMap'])
 
     let incidentCreateMarker = null;
+    let tnIncidentGpsSequence = 0;
+    let tnIncidentGpsPin = false;
+    async function useIncidentCurrentLocation() {
+        const button = document.getElementById('tnIncidentGps');
+        if (!button || button.disabled) return;
+        const sequence = ++tnIncidentGpsSequence;
+        const current = () => sequence === tnIncidentGpsSequence;
+        button.disabled = true;
+        mapSearchStatus.textContent = 'Finding your current location…';
+        try {
+            let accuracy = 0;
+            let accepted = false;
+            const match = await window.tnCurrentLocation(button.closest('form'), (lat, lng, meters) => {
+                if (!current()) return false;
+                accuracy = Math.ceil(meters);
+                if (meters > 1000) {
+                    incidentCreateMap.setView([lat,lng], 12);
+                    mapSearchStatus.textContent = 'Device location is approximate (±' + accuracy + ' m). Tap the actual incident location on the map.';
+                    return false;
+                }
+                if (meters > 75 && !window.confirm('Device location is approximate (±' + accuracy + ' m). Use this pin only if it matches the incident location. Continue?')) {
+                    mapSearchStatus.textContent = 'Location not changed. Pin the actual incident location or retry.';
+                    return false;
+                }
+                if (!current()) return false;
+                accepted = true;
+                tnIncidentGpsPin = true;
+                ++tnBarangayCenterSequence;
+                tnBarangayCenterRequest?.abort();
+                placeIncidentMapPin(lat, lng, meters > 75 ? 'Approximate device location (±' + accuracy + ' m)' : 'Current device location');
+                incidentCreateMap.setView([lat,lng],meters > 75 ? 15 : 17);
+                mapSearchStatus.textContent = 'Current location pinned. Finding barangay…';
+                return true;
+            });
+            if (!current() || !accepted) return;
+            const prefix = accuracy > 75 ? 'Approximate location pinned (±' + accuracy + ' m). Verify the pin. ' : 'Current location pinned. ';
+            const select = document.getElementById('barangay_id');
+            if (match && [...select.options].some(option => option.value === String(match.id))) {
+                select.value = String(match.id);
+                select.dispatchEvent(new Event('change',{bubbles:true}));
+                mapSearchStatus.textContent = prefix + 'Review suggested barangay: ' + match.name + '.';
+            } else {
+                mapSearchStatus.textContent = prefix + 'Select or verify the barangay manually.';
+            }
+        } catch (error) { if (current()) mapSearchStatus.textContent = error.message || 'Location unavailable. Pin manually.'; }
+        finally { button.disabled = false; }
+    }
 
     const latitudeInput = document.getElementById('latitude');
     const longitudeInput = document.getElementById('longitude');
@@ -427,6 +476,8 @@
     }
 
     function clearIncidentMapPin() {
+        ++tnIncidentGpsSequence;
+        tnIncidentGpsPin = false;
         latitudeInput.value = '';
         longitudeInput.value = '';
 
@@ -441,6 +492,8 @@
     }
 
     incidentCreateMap.on('click', function (event) {
+        ++tnIncidentGpsSequence;
+        tnIncidentGpsPin = false;
         const latitude = event.latlng.lat;
         const longitude = event.latlng.lng;
 
@@ -569,6 +622,8 @@ function submitQuickDeleteBarangayForm() {
         if (!select) return;
         const sequence = ++tnBarangayCenterSequence;
         tnBarangayCenterRequest?.abort();
+        ++tnIncidentGpsSequence;
+        if (tnIncidentGpsPin) { mapSearchStatus.textContent = 'Current location pinned. Verify the selected barangay.'; return; }
         clearIncidentMapPin();
         const name = select.selectedOptions[0]?.textContent.trim();
         if (!select.value || !name) return;

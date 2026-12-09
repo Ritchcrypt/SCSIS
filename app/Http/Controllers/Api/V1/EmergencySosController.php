@@ -223,7 +223,7 @@ class EmergencySosController extends Controller
 
             $recipientIds = User::query()
                 ->where('is_active', true)
-                ->whereIn('role', ['admin', 'official', 'dao'])
+                ->whereIn('role', ['admin', 'official', 'dao', 'deru'])
                 ->pluck('id');
 
             $identity = $alert->display_name;

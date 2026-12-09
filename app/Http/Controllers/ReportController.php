@@ -281,7 +281,7 @@ class ReportController extends Controller
             }
         } catch (\Throwable $exception) {
             report($exception);
-            abort(500, 'Unable to generate the PDF. Please retry or contact DERU.');
+            abort(500, 'Unable to generate the PDF. Please retry or contact Admin.');
         }
         $name = 'tabangnow-report-'.now()->format('Ymd-His').'.pdf';
         return response($bytes, 200, [

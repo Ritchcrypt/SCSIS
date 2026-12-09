@@ -200,7 +200,7 @@ $this->address = (string) preg_replace(
                     'type' => 'user_registration',
                     'source_id' => $user->id,
                     'title' => 'New resident registration',
-                    'message' => "{$user->name} registered a resident account and is awaiting DERU approval.",
+                    'message' => "{$user->name} registered a resident account and is awaiting Admin approval.",
                     'is_read' => false,
                 ])->save();
             }
@@ -233,7 +233,7 @@ $this->address = (string) preg_replace(
 
         session()->flash(
             'status',
-            'Your resident account was created successfully and is awaiting DERU approval.'
+            'Your resident account was created successfully and is awaiting Admin approval.'
         );
 
         $this->redirectRoute('login', navigate: true);
@@ -622,7 +622,7 @@ $this->address = (string) preg_replace(
 
     {{-- Account Approval Notice --}}
     <div class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-center text-sm text-amber-800">
-        DERU approval is required before login.
+        Admin approval is required before login.
     </div>
 
     {{-- Submit --}}

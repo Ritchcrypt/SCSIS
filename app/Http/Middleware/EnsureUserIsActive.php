@@ -40,7 +40,7 @@ class EnsureUserIsActive
             return redirect()
                 ->route('login')
                 ->withErrors([
-                    'email' => 'Your account is inactive. Please contact DERU.',
+                    'email' => 'Your account is inactive. Please contact Admin.',
                 ]);
         }
 

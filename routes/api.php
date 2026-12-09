@@ -124,7 +124,10 @@ Route::prefix('v1')
         |
         */
 
-        Route::prefix('staff-chat')->name('api.v1.staff-chat.')->middleware('role:admin,official,dao')->group(function (): void {
+        Route::post('/current-location/barangay', \App\Http\Controllers\CurrentLocationController::class)
+            ->middleware(['role:admin,official,dao,resident,deru','throttle:20,1'])->name('api.v1.current-location.barangay');
+
+        Route::prefix('staff-chat')->name('api.v1.staff-chat.')->middleware('role:admin,official,dao,deru')->group(function (): void {
             Route::get('/contacts', [\App\Http\Controllers\StaffChatController::class, 'contacts'])->middleware('throttle:90,1,mobile-staff-chat-read')->name('contacts');
             Route::get('/{peer}/avatar', [\App\Http\Controllers\StaffChatController::class, 'avatar'])->whereNumber('peer')->middleware('throttle:180,1,mobile-staff-chat-avatar')->name('avatar');
             Route::get('/{peer}/messages', [\App\Http\Controllers\StaffChatController::class, 'messages'])->whereNumber('peer')->middleware('throttle:90,1,mobile-staff-chat-read')->name('messages');

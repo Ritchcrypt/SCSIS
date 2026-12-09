@@ -198,7 +198,7 @@
                 </p>
 
                 <p class="mt-1 text-xs text-slate-500">
-                    DERU or Official can post a disaster-related announcement in the Announcement module.
+                    Admin or Official can post a disaster-related announcement in the Announcement module.
                 </p>
             </div>
         @endif

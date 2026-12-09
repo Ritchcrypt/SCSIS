@@ -114,10 +114,10 @@ final class StaffChatTest extends TestCase
             ->assertJsonCount(3, 'contacts')
             ->assertJsonMissing(['id' => $this->inactive->id])
             ->assertJsonMissing(['id' => $this->deru->id])
-            ->assertJsonFragment(['id' => $this->otherDeru->id, 'role' => 'DERU']);
+            ->assertJsonFragment(['id' => $this->otherDeru->id, 'role' => 'Admin']);
         $this->postJson(route('staff-chat.send', $this->official->id), ['body' => 'Coordinate response'])->assertCreated();
         $this->actingAs($this->otherDeru)->getJson(route('staff-chat.messages', $this->official->id))->assertOk()->assertJsonCount(0, 'messages');
-        $this->actingAs($this->official)->getJson(route('staff-chat.contacts'))->assertOk()->assertJsonPath('unread', 1)->assertJsonFragment(['role' => 'DERU']);
+        $this->actingAs($this->official)->getJson(route('staff-chat.contacts'))->assertOk()->assertJsonPath('unread', 1)->assertJsonFragment(['role' => 'Admin']);
         $response = $this->getJson(route('staff-chat.messages', $this->deru->id))->assertOk()->assertJsonPath('messages.0.body', 'Coordinate response')->assertJsonPath('messages.0.mine', false);
         $id = $response->json('messages.0.id');
         $this->postJson(route('staff-chat.read', $this->otherDeru->id), ['first_id' => $id, 'last_id' => $id])->assertOk()->assertJsonPath('updated', 0);

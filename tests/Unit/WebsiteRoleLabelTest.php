@@ -10,7 +10,7 @@ final class WebsiteRoleLabelTest extends TestCase
     public function test_admin_role_is_displayed_as_deru(): void
     {
         foreach (['admin', 'Admin', 'ADMIN', ' admin '] as $role) {
-            self::assertSame('DERU', WebsiteRoleLabel::format($role));
+            self::assertSame('Admin', WebsiteRoleLabel::format($role));
         }
     }
 

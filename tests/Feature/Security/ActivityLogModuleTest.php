@@ -189,7 +189,7 @@ class ActivityLogModuleTest extends TestCase
             ->assertSee('Reason Provided')
             ->assertSee('No')
             ->assertSee('Changes / New Role')
-            ->assertSee('DERU')
+            ->assertSee('Admin')
             ->assertSee('<script>audit-test</script>')
             ->assertDontSee('<script>audit-test</script>', false)
             ->assertDontSee('Empty Example')

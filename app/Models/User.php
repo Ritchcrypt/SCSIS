@@ -200,6 +200,11 @@ class User extends Authenticatable
         return $this->hasRole('admin');
     }
 
+    public function isDeru(): bool
+    {
+        return $this->hasRole('deru');
+    }
+
     public function isResident(): bool
     {
         return $this->hasRole('resident');

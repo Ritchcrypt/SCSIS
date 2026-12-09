@@ -1116,6 +1116,15 @@
                         ],
                     ],
 
+                    'deru' => [
+                        ['label'=>'Dashboard','icon'=>'▦','route'=>'deru.dashboard','active'=>['deru.dashboard']],
+                        ['label'=>'Incidents','icon'=>'📄','route'=>'deru.incidents.index','active'=>['deru.incidents.*']],
+                        ['label'=>'Distress Signal','icon'=>'🆘','route'=>'deru.mobile-sos.index','active'=>['deru.mobile-sos.*','emergency-alerts.show','distress-signal.create']],
+                        ['label'=>'DERU Roster','icon'=>'👥','route'=>'deru.roster.index','active'=>['deru.roster.*']],
+                        ['label'=>'Announcements','icon'=>'📢','route'=>'deru.announcements.index','active'=>['deru.announcements.*']],
+                        ['label'=>'Emergency Hotlines','icon'=>'🚨','route'=>'deru.emergency-mode.index','active'=>['deru.emergency-mode.*']],
+                        ['label'=>'Map','icon'=>'🗺️','route'=>'deru.map.index','active'=>['deru.map.*']],
+                    ],
                     'official', 'dao' => [
     [
         'label' => 'Dashboard',
@@ -1268,7 +1277,7 @@
     $badgeCount = $badgeModule ? (int) ($sidebarBadgeCounts[$badgeModule] ?? 0) : 0;
 @endphp
 
-                    <a data-tn-module-order="{{ $item['route'] === 'resident.mobile-sos.index' ? 'distress-signal.create' : $item['route'] }}" data-tn-module-label="{{ $item['label'] }}" @if(in_array($item['route'], ['admin.mobile-sos.index', 'official.mobile-sos.index'], true)) data-distress-signal-nav @endif href="{{ route($item['route']) }}"
+                    <a data-tn-module-order="{{ $item['route'] === 'resident.mobile-sos.index' ? 'distress-signal.create' : $item['route'] }}" data-tn-module-label="{{ $item['label'] }}" @if(in_array($item['route'], ['admin.mobile-sos.index', 'official.mobile-sos.index', 'deru.mobile-sos.index'], true)) data-distress-signal-nav @endif href="{{ route($item['route']) }}"
                        @if ($isSpaPilotLink) wire:navigate.hover @endif
                        class="flex items-center gap-3 rounded-xl px-4 py-3 text-sm
                        {{ $isActive
@@ -1317,7 +1326,7 @@
                 @include('components.theme-toggle')
             @endif
 
-            @if (auth()->user()?->isActive() && (auth()->user()->isAdmin() || auth()->user()->isOfficial()))
+            @if (auth()->user()?->isActive() && (auth()->user()->isAdmin() || auth()->user()->isOfficial() || auth()->user()->isDeru()))
                 @include('components.staff-chat')
             @endif
 
@@ -1329,7 +1338,7 @@
     </header>
 
     <main class="p-8">
-        @if (request()->routeIs('admin.dashboard', 'official.dashboard', 'resident.dashboard'))
+        @if (request()->routeIs('admin.dashboard', 'official.dashboard', 'resident.dashboard', 'deru.dashboard'))
             @include('components.dashboard.welcome-banner')
         @endif
 

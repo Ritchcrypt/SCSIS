@@ -24,7 +24,7 @@
     @include('components.module-back-button', ['href' => route('profile.edit'), 'label' => 'Back to Profile'])
     <h1>Account security</h1>
 </div>
-  <p>Protect your TabangNow account with an authenticator app. Available to DERU, Official and Resident users. Once enabled, the website and mobile app will both request a new 6-digit code when you sign in.</p>
+  <p>Protect your TabangNow account with an authenticator app. Available to Admin, DERU, Official and Resident users. Once enabled, the website and mobile app will both request a new 6-digit code when you sign in.</p>
   @if(session('status'))<p class="success">{{ session('status') }}</p>@endif
   @if($errors->any())<div class="alert">@foreach($errors->all() as $error)<p>{{ $error }}</p>@endforeach</div>@endif
   @if(! $enabled)
@@ -82,7 +82,7 @@
       </form>
     </section>
   @endif
-  <p><small>Lost both authenticator and recovery codes? Contact authorized DERU staff for a documented identity-verification recovery procedure. Do not send passwords or codes over chat.</small></p>
+  <p><small>Lost both authenticator and recovery codes? Contact authorized Admin staff for a documented identity-verification recovery procedure. Do not send passwords or codes over chat.</small></p>
 </main>
 @include('components.website-action-labels')
 @include('components.website-rounded-selects')

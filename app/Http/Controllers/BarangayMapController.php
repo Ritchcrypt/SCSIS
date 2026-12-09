@@ -15,9 +15,8 @@ class BarangayMapController extends Controller
     {
         Gate::authorize('viewBarangayMap');
 
-        $viewRouteName = $request->user()->isOfficial()
-            ? 'official.incidents.show'
-            : 'admin.incidents.show';
+        $viewRouteName = $request->user()->isDeru() ? 'deru.incidents.show'
+            : ($request->user()->isOfficial() ? 'official.incidents.show' : 'admin.incidents.show');
 
         $incidents = Incident::query()
             ->with([

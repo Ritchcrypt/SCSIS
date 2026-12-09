@@ -17,6 +17,7 @@ class AnnouncementPolicy
     {
         return $user->hasRole([
             'admin',
+            'deru',
             'official',
             'dao',
             'tanod',
@@ -26,7 +27,7 @@ class AnnouncementPolicy
 
     public function view(User $user, Announcement $announcement): bool
     {
-        if ($user->isAdmin() || $user->isOfficial()) {
+        if ($user->isAdmin() || $user->isOfficial() || $user->isDeru()) {
             return true;
         }
 
@@ -39,6 +40,7 @@ class AnnouncementPolicy
         );
 
         $allowedAudiences = match (true) {
+            $user->isDeru() => ['everyone', 'public', 'all'],
             $user->isTanod() => [
                 'everyone',
                 'public',

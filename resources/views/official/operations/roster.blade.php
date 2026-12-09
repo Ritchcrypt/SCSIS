@@ -1,20 +1,22 @@
 @extends('layouts.admin')
-@section('title', 'Official Roster | TabangNow')
+@section('title', (auth()->user()->isDeru() ? 'DERU Roster' : 'Official Roster').' | TabangNow')
 @section('content')
 @php
-    $prefix = auth()->user()->isAdmin() ? 'admin' : 'official';
+    $isDeru = auth()->user()->isDeru();
+    $prefix = $isDeru ? 'deru' : (auth()->user()->isAdmin() ? 'admin' : 'official');
+    $rosterLabel = $isDeru ? 'DERU' : 'Official';
 @endphp
 <div class="space-y-6">
     <section class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
         <div class="flex flex-wrap items-center justify-between gap-4">
-            <div><h1 class="text-2xl font-bold text-slate-900">Official Roster</h1></div>
+            <div><h1 class="text-2xl font-bold text-slate-900">{{ $rosterLabel }} Roster</h1></div>
             <div class="flex flex-wrap gap-2">
                 <a href="{{ route($prefix.'.incidents.index') }}" class="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-blue-700">Incidents</a>
                 <a href="{{ route($prefix.'.mobile-sos.index') }}" class="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-blue-700">Distress Signal</a>
             </div>
         </div>
         <div class="mt-6 grid gap-4 sm:grid-cols-3">
-            @foreach ([['Active officials',$totalOfficials,'text-slate-900'],['On duty',$onDutyCount,'text-green-700'],['Off duty',max(0,$totalOfficials-$onDutyCount),'text-slate-700']] as [$label,$value,$tone])
+            @foreach ([[$isDeru ? 'Active DERU' : 'Active officials',$totalOfficials,'text-slate-900'],['On duty',$onDutyCount,'text-green-700'],['Off duty',max(0,$totalOfficials-$onDutyCount),'text-slate-700']] as [$label,$value,$tone])
                 <div class="rounded-xl border border-slate-200 bg-slate-50 p-4"><p class="text-sm font-semibold text-slate-600">{{ $label }}</p><p class="mt-2 text-3xl font-bold {{ $tone }}">{{ $value }}</p></div>
             @endforeach
         </div>
@@ -24,7 +26,7 @@
     @if($canSetDuty)
         <section class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
             <h2 class="text-lg font-bold text-slate-900">My response availability</h2>
-            <form method="POST" action="{{ route('official.roster.duty') }}" class="mt-5 grid items-end gap-4 md:grid-cols-3">
+            <form method="POST" action="{{ route($prefix.'.roster.duty') }}" class="mt-5 grid items-end gap-4 md:grid-cols-3">
                 @csrf @method('PATCH')
                 <label class="block text-sm font-semibold text-slate-700">Operational barangay<select name="barangay_id" class="mt-2 block w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm"><option value="">Use employee assignment</option>@foreach($barangays as $barangay)<option value="{{ $barangay->id }}" @selected((string)old('barangay_id', $mine->barangay_id ?? '') === (string)$barangay->id)>{{ $barangay->barangay_name }}</option>@endforeach</select></label>
                 <label class="block text-sm font-semibold text-slate-700">My duty status<select name="on_duty" class="mt-2 block w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm" required><option value="0" @selected(!old('on_duty', $mine->on_duty ?? false))>Off duty</option><option value="1" @selected((bool) old('on_duty', $mine->on_duty ?? false))>On duty</option></select></label>
@@ -36,7 +38,7 @@
         <div class="border-b border-slate-200 p-5"><h2 class="text-lg font-bold text-slate-900">Responder directory</h2><p class="mt-1 text-sm text-slate-600">Assigned active incidents and acknowledged, unresolved distress signals.</p></div>
         <div class="overflow-x-auto">
             <table class="w-full text-left text-sm">
-                <thead class="bg-slate-100 text-xs font-semibold uppercase tracking-wide text-slate-700"><tr><th scope="col" class="px-5 py-4">Official</th><th scope="col" class="px-5 py-4">Operational barangay</th><th scope="col" class="px-5 py-4">Duty</th><th scope="col" class="px-5 py-4">Active incidents</th><th scope="col" class="px-5 py-4">Distress Signal</th></tr></thead>
+                <thead class="bg-slate-100 text-xs font-semibold uppercase tracking-wide text-slate-700"><tr><th scope="col" class="px-5 py-4">{{ $rosterLabel }}</th><th scope="col" class="px-5 py-4">Operational barangay</th><th scope="col" class="px-5 py-4">Duty</th><th scope="col" class="px-5 py-4">Active incidents</th><th scope="col" class="px-5 py-4">Distress Signal</th></tr></thead>
                 <tbody class="divide-y divide-slate-200">
                     @forelse($officials as $official)
                         @php
@@ -68,7 +70,7 @@
                             <td class="px-5 py-4">@if($incidentActivity)<a class="font-semibold text-blue-700 underline" href="{{ route($prefix.'.incidents.show', $incidentActivity->latest_id) }}">{{ $incidentActivity->total }} · View record</a>@else<span class="text-slate-500">0</span>@endif</td>
                             <td class="px-5 py-4">@if($sosActivity)<a class="font-semibold text-blue-700 underline" href="{{ route('emergency-alerts.show', $sosActivity->latest_id) }}">{{ $sosActivity->total }} · View record</a>@else<span class="text-slate-500">0</span>@endif</td>
                         </tr>
-                    @empty <tr><td colspan="5" class="p-8 text-center text-slate-500">No active officials.</td></tr> @endforelse
+                    @empty <tr><td colspan="5" class="p-8 text-center text-slate-500">{{ $isDeru ? "No active DERU responders." : "No active officials." }}</td></tr> @endforelse
                 </tbody>
             </table>
         </div>

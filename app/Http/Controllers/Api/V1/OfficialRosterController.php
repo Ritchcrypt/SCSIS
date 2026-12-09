@@ -20,14 +20,14 @@ final class OfficialRosterController extends Controller
 
     private function authorizeOfficial(Request $request): void
     {
-        abort_unless($request->user()?->isOfficial() && $request->user()->isActive(), 403);
+        abort_unless(($request->user()?->isOfficial() || $request->user()?->isDeru()) && $request->user()->isActive(), 403);
         abort_unless(Schema::hasTable('official_work_duty'), 503, 'Official roster is not available yet.');
     }
 
     public function index(Request $request, OfficialRosterService $roster): JsonResponse
     {
         $this->authorizeOfficial($request);
-        $officials = OfficialRosterService::activeOfficials()->with('employee.barangay')->orderBy('name')->orderBy('id')->paginate(15);
+        $officials = OfficialRosterService::activeOfficials($request->user()->isDeru())->with('employee.barangay')->orderBy('name')->orderBy('id')->paginate(15);
         $ids = $officials->pluck('id')->all();
         $duties = DB::table('official_work_duty as d')->leftJoin('barangays as b', 'b.id', '=', 'd.barangay_id')
             ->whereIn('d.user_id', $ids)->select('d.*', 'b.barangay_name')->get()->keyBy('user_id');
@@ -47,7 +47,7 @@ final class OfficialRosterController extends Controller
                 ];
             })->values()->all(),
             'total_officials' => $officials->total(),
-            'on_duty_count' => OfficialRosterService::onDutyCount(),
+            'on_duty_count' => OfficialRosterService::onDutyCount($request->user()->isDeru()),
             'current_page' => $officials->currentPage(), 'last_page' => $officials->lastPage(),
             'mine' => ['on_duty' => (bool) ($mine?->on_duty ?? false), 'barangay_id' => $mine?->barangay_id],
             'barangays' => Barangay::query()->whereIn('barangay_name', DaoBarangays::names())->orderBy('barangay_name')->get(['id', 'barangay_name']),
@@ -67,7 +67,7 @@ final class OfficialRosterController extends Controller
     {
         $this->authorizeOfficial($request);
         abort_unless(Schema::hasColumn('users', 'profile_photo_path'), 404);
-        $path = OfficialRosterService::activeOfficials()->whereKey($official)->value('profile_photo_path');
+        $path = OfficialRosterService::activeOfficials($request->user()->isDeru())->whereKey($official)->value('profile_photo_path');
         $file = $uploads->resolve($path, ['profile-photos'], (array) config('secure_uploads.policies.profile_photo.allowed_mime_types', []));
         abort_unless($file, 404);
         $response = response()->file($file['absolute_path'], ['Content-Type' => $file['mime_type'], 'Content-Disposition' => 'inline', 'X-Content-Type-Options' => 'nosniff']);

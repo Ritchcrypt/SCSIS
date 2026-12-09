@@ -48,7 +48,7 @@ class DistressLiveResponderController extends Controller
 
     private function isResponder(User $user): bool
     {
-        return $user->isActive() && ($user->isAdmin() || $user->isOfficial());
+        return $user->isActive() && ($user->isAdmin() || $user->isOfficial() || $user->isDeru());
     }
 
     private function shareable(MobileEmergencyAlert $alert): bool
@@ -76,7 +76,7 @@ class DistressLiveResponderController extends Controller
 
     private function isReporter(User $user, MobileEmergencyAlert $alert): bool
     {
-        return $user->isActive() && ($user->isResident() || $user->isOfficial() || $user->isAdmin())
+        return $user->isActive() && ($user->isResident() || $user->isOfficial() || $user->isAdmin() || $user->isDeru())
             && (int) $alert->user_id === (int) $user->id
             && $this->shareable($alert);
     }
@@ -124,7 +124,7 @@ class DistressLiveResponderController extends Controller
                 if ($status !== 'live') continue;
                 $fix = $session['fix'];
                 $responders[] = ['id'=>(int) $account->id, 'responder_name'=>$account->name,
-                    'role'=>$account->isAdmin() ? 'DERU' : 'Official',
+                    'role'=>\App\Support\WebsiteRoleLabel::format($account->role === 'dao' ? 'official' : $account->role),
                     'latitude'=>$fix['latitude'], 'longitude'=>$fix['longitude'], 'accuracy'=>$fix['accuracy'],
                     'age_seconds'=>max(0, now()->timestamp - (int) $fix['captured_at'])];
             }

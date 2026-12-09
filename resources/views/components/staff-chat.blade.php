@@ -11,7 +11,7 @@
     </button>
     <section id="tn-chat-panel" data-chat-panel hidden aria-label="Private staff messages" class="tn-chat-panel">
         <div class="tn-chat-heading">
-            <div><strong>Staff messages</strong><small>DERU · Official</small></div>
+            <div><strong>Staff messages</strong><small>Admin · DERU · Official</small></div>
             <button type="button" data-chat-sound class="tn-chat-sound" aria-pressed="true" title="Toggle incoming chat sound" aria-label="Toggle incoming chat sound">Sound on</button>
         </div>
         <div data-chat-status role="status" class="tn-chat-status" hidden></div>

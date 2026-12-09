@@ -2,6 +2,7 @@
 
 @section('content')
 @php
+    $incidentRoutePrefix = auth()->user()?->isDeru() ? 'deru' : 'official';
     $summary = $summary ?? [];
     $recentIncidents = $recentIncidents ?? ($latestIncidents ?? collect());
 
@@ -21,11 +22,11 @@
 
     $criticalIncidents = (int) $criticalIncidents;
 
-    $officialOnDuty = \App\Services\OfficialRosterService::onDutyCount();
+    $officialOnDuty = \App\Services\OfficialRosterService::onDutyCount(auth()->user()?->isDeru() ?? false);
 @endphp
 
 <section class="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-5">
-    <a href="{{ route('official.incidents.index') }}" class="group block cursor-pointer rounded-2xl border border-blue-300 bg-white p-6 shadow-sm transition-all duration-200 ease-out hover:-translate-y-1 hover:border-blue-500 hover:shadow-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-blue-400">
+    <a href="{{ route($incidentRoutePrefix . '.incidents.index') }}" class="group block cursor-pointer rounded-2xl border border-blue-300 bg-white p-6 shadow-sm transition-all duration-200 ease-out hover:-translate-y-1 hover:border-blue-500 hover:shadow-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-blue-400">
         <div class="mb-5 flex h-12 w-12 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
             📄
         </div>
@@ -39,7 +40,7 @@
         </p>
     </a>
 
-    <a href="{{ route('official.incidents.index') }}" class="group block cursor-pointer rounded-2xl border border-amber-300 bg-white p-6 shadow-sm transition-all duration-200 ease-out hover:-translate-y-1 hover:border-amber-500 hover:shadow-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-amber-400">
+    <a href="{{ route($incidentRoutePrefix . '.incidents.index') }}" class="group block cursor-pointer rounded-2xl border border-amber-300 bg-white p-6 shadow-sm transition-all duration-200 ease-out hover:-translate-y-1 hover:border-amber-500 hover:shadow-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-amber-400">
         <div class="mb-5 flex h-12 w-12 items-center justify-center rounded-xl bg-yellow-50 text-yellow-600">
             🕒
         </div>
@@ -53,7 +54,7 @@
         </p>
     </a>
 
-    <a href="{{ route('official.incidents.index') }}" class="group block cursor-pointer rounded-2xl border border-red-300 bg-white p-6 shadow-sm transition-all duration-200 ease-out hover:-translate-y-1 hover:border-red-500 hover:shadow-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-red-400">
+    <a href="{{ route($incidentRoutePrefix . '.incidents.index') }}" class="group block cursor-pointer rounded-2xl border border-red-300 bg-white p-6 shadow-sm transition-all duration-200 ease-out hover:-translate-y-1 hover:border-red-500 hover:shadow-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-red-400">
         <div class="mb-5 flex h-12 w-12 items-center justify-center rounded-xl bg-red-50 text-red-600">
             ⚠️
         </div>
@@ -67,7 +68,7 @@
         </p>
     </a>
 
-    <a href="{{ route('official.incidents.index') }}" class="group block cursor-pointer rounded-2xl border border-emerald-300 bg-white p-6 shadow-sm transition-all duration-200 ease-out hover:-translate-y-1 hover:border-emerald-500 hover:shadow-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-emerald-400">
+    <a href="{{ route($incidentRoutePrefix . '.incidents.index') }}" class="group block cursor-pointer rounded-2xl border border-emerald-300 bg-white p-6 shadow-sm transition-all duration-200 ease-out hover:-translate-y-1 hover:border-emerald-500 hover:shadow-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-emerald-400">
         <div class="mb-5 flex h-12 w-12 items-center justify-center rounded-xl bg-green-50 text-green-600">
             ✅
         </div>
@@ -91,7 +92,7 @@
         </p>
 
         <p class="mt-2 text-sm font-medium text-slate-600">
-            Officials On Duty
+            @if(auth()->user()?->isDeru()) DERU On Duty @else Officials On Duty @endif
         </p>
     </div>
 </section>
@@ -108,7 +109,7 @@
             </h2>
             <div class="flex flex-wrap items-center gap-3">
                 <span class="text-sm text-slate-400">Latest records</span>
-                <a href="{{ route('official.incidents.index') }}"
+                <a href="{{ route($incidentRoutePrefix . '.incidents.index') }}"
                    class="inline-flex items-center rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-700 transition hover:border-blue-400 hover:bg-blue-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
                     View All Incidents
                 </a>
@@ -159,7 +160,7 @@
                 @endphp
 
                 @can('view', $incident)
-                    <a href="{{ route('official.incidents.show', $incident) }}"
+                    <a href="{{ route($incidentRoutePrefix . '.incidents.show', $incident) }}"
                        aria-label="Open incident: {{ $incidentTitle }}"
                        class="group block rounded-lg border-b border-slate-100 px-2 py-3 transition hover:bg-blue-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 last:border-b-0">
                 @else

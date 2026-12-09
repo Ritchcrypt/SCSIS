@@ -29,11 +29,11 @@
             </div>
         @endif
         @if (($viewerShareResponder ?? false) || ($viewerShareReporter ?? false))
-            <p data-sos-share-status role="status" class="text-xs">Sharing is off. {{ ($viewerShareReporter ?? false) ? 'DERU and Officials can see your shared location.' : 'Only this SOS reporter can see your shared location.' }} Sharing does not change report status.</p>
+            <p data-sos-share-status role="status" class="text-xs">Sharing is off. {{ ($viewerShareReporter ?? false) ? 'Admin, DERU and Officials can see your shared location.' : 'Only this SOS reporter can see your shared location.' }} Sharing does not change report status.</p>
         @endif
         @if (($viewerWatchResponder ?? false) || ($viewerWatchReporter ?? false))
             <div data-sos-live-panel class="space-y-1 text-sm">
-                <p data-sos-live-status role="status">{{ ($viewerWatchReporter ?? false) ? 'Checking reporter live location…' : 'Checking DERU and Official locations…' }}</p>
+                <p data-sos-live-status role="status">{{ ($viewerWatchReporter ?? false) ? 'Checking reporter live location…' : 'Checking responder locations…' }}</p>
                 <p data-sos-live-distance></p>
                 <button type="button" data-sos-live-fit hidden class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold">Show all pins</button>
             </div>
@@ -179,7 +179,7 @@
         liveDistance.replaceChildren();
         for (const entry of liveLayers.values()) {
             const item = document.createElement('p');
-            item.style.borderLeft = `3px solid ${entry.role === 'Resident' ? '#059669' : (entry.role === 'DERU' ? '#7c3aed' : '#2563eb')}`; item.style.paddingLeft = '8px';
+            item.style.borderLeft = `3px solid ${entry.role === 'Resident' ? '#059669' : (entry.role === 'Admin' ? '#7c3aed' : '#2563eb')}`; item.style.paddingLeft = '8px';
             item.textContent = `${entry.name} · ${entry.role} · ${entry.distance} straight-line to SOS · ± ${Math.round(entry.accuracy)} m`;
             liveDistance.appendChild(item);
         }
@@ -193,7 +193,7 @@
         for (const row of data) {
             const point = [row.latitude,row.longitude];
             let entry = liveLayers.get(row.id);
-            const color = row.role === 'Resident' ? '#059669' : (row.role === 'DERU' ? '#7c3aed' : '#2563eb');
+            const color = row.role === 'Resident' ? '#059669' : (row.role === 'Admin' ? '#7c3aed' : '#2563eb');
             if (!entry) {
                 const tooltip = document.createElement('span'); tooltip.textContent = `${row.role} · ${row.responder_name || 'Responder'}`;
                 entry = {marker:L.circleMarker(point,{radius:9,color:'#fff',weight:3,fillColor:color,fillOpacity:1}).bindTooltip(tooltip).addTo(map)};
@@ -230,7 +230,7 @@
                 if (liveEnded || !root.isConnected) { endLive(); return; }
                 if (document.hidden) throw new Error('Hidden');
                 if (data.state === 'resolved') { if (shareSession) stopSharing('SOS resolved. Live sharing ended.'); if (shareButton) shareButton.disabled = true; endLive(); liveStatus.textContent = 'SOS resolved. Live sharing ended.'; return; }
-                const validRows = () => (watchReporter ? (data.reporter ? [data.reporter] : []) : (Array.isArray(data.responders) ? data.responders : [])).map(row=>({...row,age_seconds:Number(row.age_seconds)+(Date.now()-started)/1000})).filter(row=>Number.isInteger(row.id) && row.id>0 && (watchReporter ? row.role === 'Resident' : ['DERU','Official'].includes(row.role)) && Number.isFinite(row.age_seconds) && row.age_seconds>=0 && row.age_seconds<30 && Number.isFinite(row.latitude) && Math.abs(row.latitude)<=90 && Number.isFinite(row.longitude) && Math.abs(row.longitude)<=180 && Number.isFinite(row.accuracy) && row.accuracy>=0 && row.accuracy<=100000);
+                const validRows = () => (watchReporter ? (data.reporter ? [data.reporter] : []) : (Array.isArray(data.responders) ? data.responders : [])).map(row=>({...row,age_seconds:Number(row.age_seconds)+(Date.now()-started)/1000})).filter(row=>Number.isInteger(row.id) && row.id>0 && (watchReporter ? row.role === 'Resident' : ['Admin','DERU','Official'].includes(row.role)) && Number.isFinite(row.age_seconds) && row.age_seconds>=0 && row.age_seconds<30 && Number.isFinite(row.latitude) && Math.abs(row.latitude)<=90 && Number.isFinite(row.longitude) && Math.abs(row.longitude)<=180 && Number.isFinite(row.accuracy) && row.accuracy>=0 && row.accuracy<=100000);
                 if (validRows().length && (watchReporter || data.state === 'live')) {
                     if (!map) { activated = true; await render(); }
                     if (!liveEnded && root.isConnected && !document.hidden) {

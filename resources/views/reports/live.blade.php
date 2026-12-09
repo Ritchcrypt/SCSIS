@@ -135,7 +135,7 @@
          const response=await fetch(exportForm.action,{method:'POST',body:data,credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json','X-Requested-With':'XMLHttpRequest'}});
          if(response.redirected)throw new Error('Session expired. Refresh Reports and sign in again.');
          if(!response.ok){let message='PDF generation failed (HTTP '+response.status+').';if(response.status===422){const error=await response.json().catch(()=>null);message=error?.message||message;}else if(response.status===419||response.status===401)message='Session expired. Refresh Reports and sign in again.';else if(response.status===403)message='You do not have permission to export these records.';throw new Error(message);}
-         if(!response.headers.get('content-type')?.toLowerCase().includes('application/pdf'))throw new Error('The server did not return a PDF. Refresh Reports or contact DERU.');
+         if(!response.headers.get('content-type')?.toLowerCase().includes('application/pdf'))throw new Error('The server did not return a PDF. Refresh Reports or contact Admin.');
          const bytes=await response.arrayBuffer(), view=new Uint8Array(bytes);
          if(view.length<10||String.fromCharCode(...view.slice(0,5))!=='%PDF-'||!new TextDecoder().decode(view.slice(-2048)).includes('%%EOF'))throw new Error('The generated PDF is incomplete. Please retry.');
          const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));

@@ -219,10 +219,10 @@ class NotificationCenterController extends Controller
             : null;
 
         if ($type === 'staff_chat') {
-            if (!$sourceId || !in_array($role, ['admin','official','dao'], true)) return $this->target('dashboard');
+            if (!$sourceId || !in_array($role, ['admin','official','dao','deru'], true)) return $this->target('dashboard');
             $peer = DB::table('staff_chat_messages as m')->join('users as u','u.id','=','m.sender_id')
                 ->where('m.id',$sourceId)->where('m.recipient_id',$notification->user_id)
-                ->where('u.is_active',true)->whereIn('u.role',['admin','official','dao'])
+                ->where('u.is_active',true)->whereIn('u.role',['admin','official','dao','deru'])
                 ->whereNotExists(function ($q) {
                     $q->selectRaw('1')->from('staff_chat_history_preferences as h')
                         ->whereColumn('h.user_id','m.recipient_id')->whereColumn('h.peer_id','m.sender_id')
@@ -248,12 +248,12 @@ class NotificationCenterController extends Controller
         ], true)) {
             $owned = $sourceId && MobileEmergencyAlert::query()
                 ->whereKey($sourceId)->where('user_id', $notification->user_id)->exists();
-            return $owned && in_array($role, ['admin', 'official', 'dao', 'resident'], true)
+            return $owned && in_array($role, ['admin', 'official', 'dao', 'resident', 'deru'], true)
                 ? $this->target('distressSignal', $sourceId)
                 : $this->target('dashboard');
         }
         if ($type === 'mobile_emergency') {
-            return in_array($role, ['admin', 'official', 'dao'], true)
+            return in_array($role, ['admin', 'official', 'dao', 'deru'], true)
                 ? $this->target('distressSignal', $sourceId)
                 : $this->target('dashboard');
         }

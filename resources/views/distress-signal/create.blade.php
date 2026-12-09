@@ -10,13 +10,14 @@
     @php
         $returnRoute = match (true) {
             $registeredUser?->isActive() && $registeredUser?->isAdmin() => 'admin.mobile-sos.index',
+            $registeredUser?->isActive() && $registeredUser?->isDeru() => 'deru.mobile-sos.index',
             $registeredUser?->isActive() && $registeredUser?->isOfficial() => 'official.mobile-sos.index',
             $registeredUser?->isActive() && $registeredUser?->isResident() => 'resident.mobile-sos.index',
             auth()->check() => 'dashboard',
             default => 'login',
         };
         $returnLabel = match ($returnRoute) {
-            'admin.mobile-sos.index', 'official.mobile-sos.index', 'resident.mobile-sos.index' => 'Back to Distress Signal',
+            'admin.mobile-sos.index', 'official.mobile-sos.index', 'resident.mobile-sos.index', 'deru.mobile-sos.index' => 'Back to Distress Signal',
             'dashboard' => 'Back to Dashboard',
             default => 'Back to Login',
         };
@@ -51,7 +52,7 @@
                 @endif
                 @if ($receipt->latitude !== null && $receipt->longitude !== null)
                     @include('distress-signal.location-confirmation', ['locationAlert'=>$receipt])
-                    @include('distress-signal.location-viewer', ['viewerId' => 'saved-distress-location', 'viewerLatitude' => $receipt->latitude, 'viewerLongitude' => $receipt->longitude, 'viewerAccuracy' => $receipt->accuracy_meters, 'viewerLabel' => '', 'viewerCompact' => true, 'viewerAutoLoad' => true, 'viewerWatchResponder' => (($receipt->source === 'website' && $receipt->installation_id === 'website-user-'.(int) $receipt->user_id) || ($receipt->source === 'mobile' && $receipt->device_id !== null)) && $registeredUser && $registeredUser->isActive() && (int) $receipt->user_id === (int) $registeredUser->id && in_array($receipt->status, ['active', 'acknowledged'], true) && ($registeredUser->isResident() || $registeredUser->isAdmin() || $registeredUser->isOfficial()), 'viewerShareReporter' => (($receipt->source === 'website' && $receipt->installation_id === 'website-user-'.(int) $receipt->user_id) || ($receipt->source === 'mobile' && $receipt->device_id !== null)) && $registeredUser && $registeredUser->isActive() && (int) $receipt->user_id === (int) $registeredUser->id && in_array($receipt->status, ['active', 'acknowledged'], true) && $registeredUser->isResident(), 'viewerLiveAlertId' => $receipt->id])
+                    @include('distress-signal.location-viewer', ['viewerId' => 'saved-distress-location', 'viewerLatitude' => $receipt->latitude, 'viewerLongitude' => $receipt->longitude, 'viewerAccuracy' => $receipt->accuracy_meters, 'viewerLabel' => '', 'viewerCompact' => true, 'viewerAutoLoad' => true, 'viewerWatchResponder' => (($receipt->source === 'website' && $receipt->installation_id === 'website-user-'.(int) $receipt->user_id) || ($receipt->source === 'mobile' && $receipt->device_id !== null)) && $registeredUser && $registeredUser->isActive() && (int) $receipt->user_id === (int) $registeredUser->id && in_array($receipt->status, ['active', 'acknowledged'], true) && ($registeredUser->isResident() || $registeredUser->isAdmin() || $registeredUser->isOfficial() || $registeredUser->isDeru()), 'viewerShareReporter' => (($receipt->source === 'website' && $receipt->installation_id === 'website-user-'.(int) $receipt->user_id) || ($receipt->source === 'mobile' && $receipt->device_id !== null)) && $registeredUser && $registeredUser->isActive() && (int) $receipt->user_id === (int) $registeredUser->id && in_array($receipt->status, ['active', 'acknowledged'], true) && $registeredUser->isResident(), 'viewerLiveAlertId' => $receipt->id])
                 @elseif ($registeredUser && $receipt->status !== 'resolved')
                     <p class="mt-4 text-sm">No SOS pin was recorded. Live map navigation is unavailable for this report.</p>
                 @endif

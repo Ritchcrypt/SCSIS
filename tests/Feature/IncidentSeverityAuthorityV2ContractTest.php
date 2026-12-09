@@ -78,7 +78,7 @@ class IncidentSeverityAuthorityV2ContractTest extends TestCase
         );
 
         $this->assertStringContainsString(
-            'Pending assessment by DERU.',
+            'Pending assessment by Admin.',
             $source
         );
 

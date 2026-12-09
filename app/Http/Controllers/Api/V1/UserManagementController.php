@@ -2040,6 +2040,7 @@ class UserManagementController extends Controller
                     'role',
                     [
                         'admin',
+                        'deru',
                         'official',
                         'tanod',
                     ]
@@ -2968,6 +2969,7 @@ class UserManagementController extends Controller
     {
         return [
             'admin' => 'Admin',
+            'deru' => 'DERU',
             'official' => 'Official',
             'tanod' => 'Tanod',
             'resident' => 'Resident',

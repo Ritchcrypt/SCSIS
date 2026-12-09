@@ -10,6 +10,7 @@
 
     $routePrefix = match ($role) {
         'admin' => 'admin',
+        'deru' => 'deru',
         'official', 'dao' => 'official',
         'resident' => 'resident',
         default => 'admin',
@@ -20,7 +21,7 @@
     $showRoute = "{$routePrefix}.incidents.show";
 
     $canCreateIncident = Route::has($createRoute)
-        && in_array($role, ['admin', 'official', 'dao', 'resident'], true);
+        && in_array($role, ['admin', 'official', 'dao', 'resident', 'deru'], true);
 
     $canDeleteIncident = $role === 'admin' && Route::has('admin.incidents.destroy');
 

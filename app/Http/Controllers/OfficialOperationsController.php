@@ -18,22 +18,22 @@ final class OfficialOperationsController extends Controller
 
     private function authorizeOfficial(Request $request): void
     {
-        abort_unless($request->user()?->isOfficial() && $request->user()->isActive(), 403);
+        abort_unless(($request->user()?->isOfficial() || $request->user()?->isDeru()) && $request->user()->isActive(), 403);
     }
 
     public function roster(Request $request): View
     {
         $actor = $request->user();
         $this->authorizeOfficial($request);
-        $officials = OfficialRosterService::activeOfficials()->with('employee.barangay')->orderBy('name')->paginate(15);
+        $officials = OfficialRosterService::activeOfficials($request->user()->isDeru())->with('employee.barangay')->orderBy('name')->paginate(15);
         $duties = DB::table('official_work_duty as d')->leftJoin('barangays as b', 'b.id', '=', 'd.barangay_id')->whereIn('d.user_id', $officials->pluck('id'))->select('d.*', 'b.barangay_name')->get()->keyBy('user_id');
         $mine = DB::table('official_work_duty')->where('user_id', $request->user()->id)->first();
         $barangays = Barangay::query()->whereIn('barangay_name', DaoBarangays::names())->orderBy('barangay_name')->get(['id','barangay_name']);
         $roster = app(\App\Services\OfficialRosterService::class);
         $activity = $roster->activity($officials->pluck('id')->all());
         $totalOfficials = $officials->total();
-        $onDutyCount = OfficialRosterService::onDutyCount();
-        $canSetDuty = $actor->isOfficial();
+        $onDutyCount = OfficialRosterService::onDutyCount($request->user()->isDeru());
+        $canSetDuty = $actor->isOfficial() || $actor->isDeru();
         return view('official.operations.roster', compact('officials', 'duties', 'mine', 'barangays', 'activity', 'totalOfficials', 'onDutyCount', 'canSetDuty'));
     }
 

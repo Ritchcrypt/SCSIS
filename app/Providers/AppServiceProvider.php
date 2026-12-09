@@ -106,19 +106,19 @@ class AppServiceProvider extends ServiceProvider
         Gate::define(
             'viewBarangayMap',
             fn (User $user): bool => $user->isActive()
-                && ($user->isAdmin() || $user->isOfficial())
+                && ($user->isAdmin() || $user->isOfficial() || $user->isDeru())
         );
 
         Gate::define(
             'manageBarangays',
             fn (User $user): bool => $user->isActive()
-                && ($user->isAdmin() || $user->isOfficial())
+                && ($user->isAdmin() || $user->isOfficial() || $user->isDeru())
         );
 
         Gate::define(
             'manageIncidentCategories',
             fn (User $user): bool => $user->isActive()
-                && ($user->isAdmin() || $user->isOfficial())
+                && ($user->isAdmin() || $user->isOfficial() || $user->isDeru())
         );
 
         Password::defaults(function (): Password {

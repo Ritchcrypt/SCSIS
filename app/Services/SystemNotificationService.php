@@ -201,6 +201,7 @@ class SystemNotificationService
             ->merge(
                 $this->activeUserIdsForRoles([
                     'admin',
+                    'deru',
                     'official',
                     'dao',
                 ])

@@ -23,13 +23,14 @@ class IncidentPolicy
     {
         return $user->isAdmin()
             || $user->isOfficial()
+            || $user->isDeru()
             || $user->isTanod()
             || $user->isResident();
     }
 
     public function view(User $user, Incident $incident): bool
     {
-        if ($user->isAdmin() || $user->isOfficial()) {
+        if ($user->isAdmin() || $user->isOfficial() || $user->isDeru()) {
             return true;
         }
 
@@ -44,12 +45,13 @@ class IncidentPolicy
     {
         return $user->isAdmin()
             || $user->isOfficial()
+            || $user->isDeru()
             || $user->isResident();
     }
 
     public function update(User $user, Incident $incident): bool
     {
-        if ($user->isAdmin() || $user->isOfficial()) {
+        if ($user->isAdmin() || $user->isOfficial() || $user->isDeru()) {
             return true;
         }
 
@@ -63,7 +65,7 @@ class IncidentPolicy
 
     public function escalate(User $user, Incident $incident): bool
     {
-        return $user->isAdmin() || $user->isOfficial();
+        return $user->isAdmin() || $user->isOfficial() || $user->isDeru();
     }
 
     public function addMessage(User $user, Incident $incident): bool

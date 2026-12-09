@@ -12,8 +12,8 @@ final class WebsiteDistressNotificationTarget
 
     public static function url(User $user, UserNotification $notification): string
     {
-        $staff = $user->isAdmin() || $user->isOfficial();
-        $fallback = $staff ? ($user->isAdmin() ? 'admin.mobile-sos.index' : 'official.mobile-sos.index') : 'resident.mobile-sos.index';
+        $staff = $user->isAdmin() || $user->isOfficial() || $user->isDeru();
+        $fallback = $staff ? ($user->isAdmin() ? 'admin.mobile-sos.index' : ($user->isDeru() ? 'deru.mobile-sos.index' : 'official.mobile-sos.index')) : 'resident.mobile-sos.index';
         if (!$user->isActive() || (!$staff && !$user->isResident())) return route('dashboard');
         $alert = $notification->source_id ? MobileEmergencyAlert::query()->find($notification->source_id) : null;
         if (!$alert) return route($fallback);

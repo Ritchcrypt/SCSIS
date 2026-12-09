@@ -217,7 +217,7 @@
                     </h2>
 
                     <p class="mt-1 text-sm text-slate-500">
-                        Emergency hotlines added by DERU or Official will appear here.
+                        Emergency hotlines added by Admin or Official will appear here.
                     </p>
                 </div>
             @endforelse

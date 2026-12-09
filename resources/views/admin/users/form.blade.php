@@ -243,7 +243,7 @@
         <p class="mt-2 text-sm text-slate-600">
             {{ $isEdit
                 ? 'Update account information and access level.'
-                : 'Create an account for DERU, official, or resident users.'
+                : 'Create an account for Admin, DERU, official, or resident users.'
             }}
         </p>
     </div>
@@ -793,7 +793,7 @@
                     @else
                         @if ((int) auth()->id() === (int) $userRecord->id)
                             <span class="text-xs text-slate-500">
-                                Your signed-in DERU account cannot be deleted from User Management. Use My Profile for personal account settings.
+                                Your signed-in Admin account cannot be deleted from User Management. Use My Profile for personal account settings.
                             </span>
                         @endif
                     @endcan

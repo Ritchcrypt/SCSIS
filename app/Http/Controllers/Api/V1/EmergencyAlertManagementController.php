@@ -238,7 +238,7 @@ class EmergencyAlertManagementController extends Controller
 
         abort_unless($user instanceof User, 401, 'Authentication is required.');
         abort_unless(
-            $user->isActive() && ($user->isAdmin() || $user->isOfficial()),
+            $user->isActive() && ($user->isAdmin() || $user->isOfficial() || $user->isDeru()),
             403,
             'Only active administrators and officials may manage distress signals.'
         );

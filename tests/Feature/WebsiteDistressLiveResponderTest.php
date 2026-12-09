@@ -52,11 +52,11 @@ class WebsiteDistressLiveResponderTest extends TestCase
         $this->actingAs($responder)->postJson($write,['action'=>'start','session'=>$session])->assertOk();
         $this->actingAs($owner)->getJson($read)->assertOk()->assertJsonPath('state','live')->assertJsonCount(1,'responders');
         $this->actingAs($responder)->postJson($write,$this->location($session))->assertOk();
-        $this->actingAs($owner)->getJson($read)->assertOk()->assertJsonPath('state','live')->assertJsonCount(2,'responders')->assertJsonFragment(['latitude'=>11.41,'role'=>'Official'])->assertJsonFragment(['latitude'=>11.42,'role'=>'DERU'])->assertJsonMissingPath('responders.0.session');
+        $this->actingAs($owner)->getJson($read)->assertOk()->assertJsonPath('state','live')->assertJsonCount(2,'responders')->assertJsonFragment(['latitude'=>11.41,'role'=>'Official'])->assertJsonFragment(['latitude'=>11.42,'role'=>'Admin'])->assertJsonMissingPath('responders.0.session');
         $this->actingAs($other)->getJson($read)->assertForbidden();
         $this->actingAs($responder)->postJson($write,['action'=>'stop','session'=>$session])->assertOk();
         $this->actingAs($responder)->postJson($write,$this->location($session))->assertStatus(409);
-        $this->actingAs($owner)->getJson($read)->assertOk()->assertJsonPath('state','live')->assertJsonCount(1,'responders')->assertJsonPath('responders.0.role','DERU');
+        $this->actingAs($owner)->getJson($read)->assertOk()->assertJsonPath('state','live')->assertJsonCount(1,'responders')->assertJsonPath('responders.0.role','Admin');
         $this->actingAs($unassigned)->postJson($write,['action'=>'stop','session'=>$deruSession])->assertOk();
         $this->actingAs($owner)->getJson($read)->assertOk()->assertJsonPath('state','not_sharing')->assertJsonCount(0,'responders');
         $this->assertEquals(11.4,$alert->fresh()->latitude);
