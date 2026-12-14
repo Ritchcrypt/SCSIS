@@ -231,7 +231,7 @@
                         <input id="reported_location_address" name="reported_location_address" maxlength="300" value="{{ old('reported_location_address') }}" class="w-full rounded-xl border border-slate-300 px-3 py-2" placeholder="Road, barangay or nearby landmark">
                         <p class="text-xs">Select Map or Satellite, then click the actual emergency location. Map providers receive map requests.</p>
                         @include('distress-signal.location-viewer', ['viewerId'=>'correct-distress-location','viewerLatitude'=>11.4,'viewerLongitude'=>122.7,'viewerAccuracy'=>null,'viewerLabel'=>'','viewerCompact'=>true,'viewerEditable'=>true,'viewerPlaceholder'=>true])
-                        <button id="useDeviceSOSLocation" type="button" class="justify-self-start rounded-lg border border-slate-300 px-3 py-2 text-sm">Use device location</button>
+                        <button id="useDeviceSOSLocation" type="button" class="justify-self-start rounded-lg border border-slate-300 px-3 py-2 text-sm">Retry device location</button>
                     </div>
                 </details>
             </div>
@@ -283,7 +283,7 @@
         const source = document.getElementById('distressLocationSource');
         const epoch = document.getElementById('distressLocationEpoch');
         const maxAge = 15 * 60 * 1000;
-        let sending = false, locating = false, lastFix = null, manual = false;
+        let sending = false, lastFix = null, manual = false;
         const editor = document.getElementById('correct-distress-location');
         const panel = document.getElementById('distressPinEditor');
         function updateEditor() {
@@ -300,7 +300,7 @@
             if (sending) return;
             const point = event.detail;
             if (!Number.isFinite(point.lat) || !Number.isFinite(point.lon) || Math.abs(point.lat)>90 || Math.abs(point.lon)>180) return;
-            manual = true;
+            stopSampling(); manual = true;
             lat.value = String(point.lat); lng.value = String(point.lon);
             accuracy.value = epoch.value = ''; source.value = 'manual';
             status.textContent = 'Emergency location selected on map.';
@@ -318,58 +318,95 @@
             lat.value = lng.value = accuracy.value = source.value = epoch.value = '';
             status.textContent = message; status.dataset.locationState = 'pending'; updateEditor();
         }
+        // Only sample while the SOS form is visible. Never delay sending.
+        let generation = 0, watch = null, deadline, retry, refresh;
+        function stopSampling() {
+            generation++;
+            clearTimeout(deadline);
+            clearTimeout(retry);
+            clearTimeout(refresh);
+            if (watch !== null) navigator.geolocation.clearWatch(watch);
+            watch = null;
+        }
         function displayFix(position) {
-            const age = Date.now() - position.timestamp;
+            const now = Date.now();
+            const age = now - position.timestamp;
             const {latitude, longitude, accuracy: meters} = position.coords;
-            if (!Number.isFinite(age) || age > maxAge || age < -60000 ||
+            if (manual || sending || !Number.isFinite(age) || age > maxAge || age < -60000 ||
                 !Number.isFinite(latitude) || !Number.isFinite(longitude) ||
-                Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return false;
-            if (manual) return true;
-            if (lastFix && lastFix !== position && Date.now()-lastFix.timestamp <= 30000 && age <= 30000 && Number.isFinite(lastFix.coords.accuracy) && lastFix.coords.accuracy < meters) return displayFix(lastFix);
-            if (lastFix && lastFix.timestamp > position.timestamp && Date.now()-lastFix.timestamp <= maxAge) return displayFix(lastFix);
-            lastFix = position;
+                Math.abs(latitude) > 90 || Math.abs(longitude) > 180 ||
+                !Number.isFinite(meters) || meters <= 0 || meters > 999999.99) return false;
             const cached = age > 30000;
+            if (lastFix && lastFix !== position) {
+                const previousAge = now - lastFix.timestamp;
+                if (previousAge <= 30000 && (cached || meters > lastFix.coords.accuracy)) return false;
+                if ((previousAge > 30000 || meters === lastFix.coords.accuracy) &&
+                    position.timestamp < lastFix.timestamp) return false;
+            }
+            lastFix = position;
             lat.value = String(latitude); lng.value = String(longitude);
-            accuracy.value = Number.isFinite(meters) && meters >= 0 && meters <= 999999.99 ? String(meters) : '';
+            accuracy.value = String(meters);
             source.value = cached ? 'last_known' : 'current';
             epoch.value = String(Math.floor(position.timestamp / 1000));
-            status.textContent = (cached ? 'Last known device location' : 'Current device location') +
-                (accuracy.value && meters <= 75 ? '' : ' · approximate — check the pin if possible');
-            status.dataset.locationState = cached ? 'cached' : 'confirmed';
-            updateEditor(); return true;
+            const uncertain = cached || meters > 75;
+            status.textContent = (cached ? 'Last known location' : 'Device estimate') +
+                ' · ±' + Math.ceil(meters) + ' m' +
+                (uncertain ? ' · Check or correct the pin below, or add a landmark.' : ' · Check the pin if possible.');
+            status.dataset.locationState = cached ? 'cached' : uncertain ? 'approximate' : 'confirmed';
+            updateEditor();
+            return true;
         }
         function locate() {
-            if (locating || sending || manual) return;
-            if (!navigator.geolocation || !window.isSecureContext) {
-                if (!lastFix || !displayFix(lastFix)) clearLocation('Device location unavailable.');
+            if (manual || sending || !form.isConnected || document.hidden) return;
+            stopSampling();
+            const run = generation;
+            const geo = navigator.geolocation;
+            const unavailable = 'Device location unavailable. Select a pin or enter a landmark below.';
+            if (!lastFix || !displayFix(lastFix)) {
+                lastFix = null;
+                clearLocation('Finding device location…');
+            }
+            if (!geo || !window.isSecureContext) {
+                if (!lastFix) clearLocation(unavailable);
                 return;
             }
-            locating = true;
-            if (!lastFix || !displayFix(lastFix)) clearLocation('Finding device location…');
-            const done = () => { locating = false; };
-            // Ask for a recent cached fix quickly, then request a fresh fix.
-            // Never persist location in shared browser storage or send it to a third party automatically.
-            navigator.geolocation.getCurrentPosition(position => {
-                if (!sending) displayFix(position);
-            }, () => {}, {enableHighAccuracy: false, timeout: 1500, maximumAge: maxAge});
-            navigator.geolocation.getCurrentPosition(position => {
-                done(); if (!sending && !displayFix(position) && (!lastFix || !displayFix(lastFix))) clearLocation('Device location unavailable.');
-            }, () => {
-                done(); if (!sending && (!lastFix || !displayFix(lastFix))) clearLocation('Device location unavailable.');
-            }, {enableHighAccuracy: true, timeout: 8000, maximumAge: 0});
+            function finish(denied = false) {
+                if (run !== generation) return;
+                stopSampling();
+                if (!lastFix || !displayFix(lastFix)) { lastFix = null; clearLocation(unavailable); }
+                if (!denied && lastFix) {
+                    refresh = setTimeout(locate, Date.now() - lastFix.timestamp > 30000 ? 30000 : 30500 - (Date.now() - lastFix.timestamp));
+                }
+            }
+            function accept(position) {
+                if (run !== generation || !displayFix(position)) return;
+                if (position.coords.accuracy <= 20 && Date.now() - position.timestamp <= 10000) finish();
+            }
+            function failed(error) {
+                if (error.code === 1) finish(true);
+            }
+            const options = {enableHighAccuracy: true, maximumAge: 0, timeout: 7000};
+            deadline = setTimeout(() => finish(), 16000);
+            if (typeof geo.watchPosition === 'function') watch = geo.watchPosition(accept, failed, options);
+            else geo.getCurrentPosition(accept, failed, options);
+            // Stationary desktops may not emit another watch event.
+            retry = setTimeout(() => {
+                if (run === generation) geo.getCurrentPosition(accept, failed, options);
+            }, 6500);
         }
         locate();
-        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && form.isConnected) locate(); });
+        document.addEventListener('visibilitychange', () => document.hidden ? stopSampling() : locate());
+        window.addEventListener('pagehide', stopSampling);
         form.addEventListener('submit', event => {
             if (sending) { event.preventDefault(); return; }
             // Refresh age classification at the actual moment of sending.
             if (!manual && (!lastFix || !displayFix(lastFix))) clearLocation('Device location unavailable.');
-            sending = true; send.disabled = true; send.textContent = 'Sending…';
+            stopSampling(); sending = true; send.disabled = true; send.textContent = 'Sending…';
         });
         window.addEventListener('pageshow', event => {
             // A restored, previously submitted form must not resend an old token as a new SOS.
             if (event.persisted && sending) { window.location.reload(); return; }
-            if (event.persisted) { send.disabled = false; send.textContent = 'Send Distress Signal'; }
+            if (event.persisted) { locate(); send.disabled = false; send.textContent = 'Send Distress Signal'; }
         });
         }
         const receipt = document.getElementById('distressReceipt');
