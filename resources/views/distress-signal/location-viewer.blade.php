@@ -400,8 +400,11 @@
         try {
             const L = await loadLeaflet();
             if (request !== epoch || !activated || !root.isConnected) return;
+            // An empty editor starts at regional scale. The initial centre is never a report pin.
+            const emptyEditor = root.dataset.editable === 'true' && root.dataset.placeholder === 'true';
+            const zoom = emptyEditor ? 9 : 16;
             if (!map) {
-                map = L.map(frame, {zoomControl: true, scrollWheelZoom: true, maxZoom: 19}).setView([fix.lat,fix.lon], 16);
+                map = L.map(frame, {zoomControl: true, scrollWheelZoom: true, maxZoom: 19}).setView([fix.lat,fix.lon], zoom);
                 // Match the existing Barangay Map tile sources; no incident layer or incident API is loaded.
                 street = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, attribution:'&copy; OpenStreetMap contributors'});
                 satellite = L.tileLayer('https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom:19, maxNativeZoom:18, attribution:'Imagery &copy; Esri, Vantor, Earthstar Geographics and the GIS User Community'});
@@ -409,7 +412,7 @@
                     layer.on('tileerror', () => { if (activeLayer !== layer) return; tileFailed = true; const current = readFix(); if (current) describe(current); });
                     layer.on('tileload', () => { if (activeLayer !== layer) return; const current = readFix(); if (current) describe(current); });
                 });
-                marker = L.circleMarker([fix.lat,fix.lon], {radius:8, color:'#fff', weight:3, fillColor:'#dc2626', fillOpacity:1}).addTo(map);
+                marker = L.circleMarker([fix.lat,fix.lon], {radius:8, color:'#fff', weight:3, fillColor:'#dc2626', fillOpacity:1});
                 if (root.dataset.editable === 'true') map.on('click', event => {
                     root.dispatchEvent(new CustomEvent('tn:sos-pin-selected', {detail:{lat:event.latlng.lat,lon:event.latlng.lng}}));
                 });
@@ -419,14 +422,14 @@
                 if (activeLayer) map.removeLayer(activeLayer);
                 tileFailed = false; activeLayer = nextLayer; activeLayer.addTo(map);
             } else if (tileFailed) { tileFailed = false; activeLayer.redraw(); }
-            const key = `${fix.lat},${fix.lon},${fix.accuracy}`;
+            const key = `${fix.lat},${fix.lon},${fix.accuracy},${emptyEditor}`;
             if (key !== fixKey) {
                 fixKey = key; marker.setLatLng([fix.lat,fix.lon]);
                 if (circle) { map.removeLayer(circle); circle = null; }
                 if (fix.accuracy !== null && fix.accuracy > 0) {
-                    circle = L.circle([fix.lat,fix.lon], {radius:fix.accuracy, color:'#2563eb', fillOpacity:0.08, weight:1}).addTo(map);
+                    circle = L.circle([fix.lat,fix.lon], {interactive:!emptyEditor, radius:fix.accuracy, color:'#2563eb', fillOpacity:0.08, weight:1}).addTo(map);
                     map.fitBounds(circle.getBounds(), {padding:[24,24], maxZoom:17});
-                } else map.setView([fix.lat,fix.lon], 16);
+                } else map.setView([fix.lat,fix.lon], zoom);
             }
             if (root.dataset.placeholder === 'true') { if (map.hasLayer(marker)) map.removeLayer(marker); }
             else if (!map.hasLayer(marker)) marker.addTo(map);

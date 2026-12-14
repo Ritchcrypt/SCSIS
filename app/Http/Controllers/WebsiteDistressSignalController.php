@@ -332,8 +332,13 @@ class WebsiteDistressSignalController extends Controller
             if ($locationSource === 'manual') {
                 // User-selected map position, not a GPS fix. Never claim GPS accuracy.
                 unset($validated['accuracy_meters']);
-            } elseif (($age !== null && ($age > 900 || $age < -60)) || ($locationSource === 'last_known' && $age === null)) {
-                // Never block an emergency because a cached location expired.
+            } elseif (
+                $locationSource !== 'current' || $age === null || $age > 60 || $age < -60
+                || (float) ($validated['accuracy_meters'] ?? 0) <= 0
+                || (float) $validated['accuracy_meters'] > 100
+            ) {
+                // Allow 30 s for transit after the 30 s browser window. Older forms may
+                // still post a coarse fix. Keep the SOS and landmark without a false pin.
                 unset($validated['latitude'], $validated['longitude'], $validated['accuracy_meters']);
                 $locationSource = null;
             } elseif ($age !== null) {
