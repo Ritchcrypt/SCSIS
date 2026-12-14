@@ -54,6 +54,7 @@
             if(count)menu.querySelector('summary')?.append(document.importNode(count,true));
             panel.replaceChildren(...Array.from(replacement.children,node=>document.importNode(node,true)));
             const list=panel.querySelector('.tn-bell-list');if(list)list.scrollTop=scroll;
+            if (menu.open && bellOpenedAt) silenceBellRows(menu);
         }catch{bellDirty=true;bellRetryAt=Date.now()+15000;}
         finally{bellBusy=false;}
     }
@@ -66,23 +67,52 @@
         if(localForeground())save(focusKey,{owner:tabId,until:Date.now()+7000});
         else if(load(focusKey,{}).owner===tabId)save(focusKey,{});
     }
-    const repeatDue = id => Number(load(repeatKey,{})[id])||0;
-    function setRepeat(id,due){
-        const values=load(repeatKey,{});
-        if(due)values[id]=due;else delete values[id];
-        save(repeatKey,Object.fromEntries(Object.entries(values).filter(([,v])=>Number(v)>Date.now()-RETAIN_MS).slice(-2000)));
-    }
     const list = key => {const value=load(key,[]);return Array.isArray(value)?value:[];};
     const acked = () => new Set([...localAck,...list(ackKey)]);
-    function remember(event) {
-        localAck.add(event); if(localAck.size>2000)localAck.delete(localAck.values().next().value);
-        save(ackKey,[...acked()].slice(-2000)); pending.delete(event); backgroundHeard.delete(event);
-        save(backgroundKey,list(backgroundKey).filter(id=>id!==event));
-        setRepeat(event,0);
+    // Persist a burst once, keyed by account and immutable event ID. This never
+    // changes the unread count or acknowledges a report on the server.
+    function rememberMany(ids) {
+        const remove = new Set(ids);
+        if (!remove.size) return;
+        const due = load(repeatKey, {});
+        for (const id of remove) {
+            localAck.add(id);
+            pending.delete(id);
+            backgroundHeard.delete(id);
+            delete due[id];
+        }
+        while (localAck.size > 2000) localAck.delete(localAck.values().next().value);
+        save(ackKey, [...new Set([...list(ackKey), ...localAck])].slice(-2000));
+        save(backgroundKey, list(backgroundKey).filter(id => !remove.has(id)));
+        save(repeatKey, due);
+        if (active && remove.has(active.item.event)) stopActive();
     }
-    function markBackground(event) {
-        backgroundHeard.add(event);
-        save(backgroundKey,[...new Set([...list(backgroundKey),event])].slice(-2000));
+    const readMessages = new Set();
+    let bellOpenedAt = 0, openingUntil = 0;
+    const noticeGroup = x => x.source_id && x.type ? x.type + ':' + x.source_id : 'notice:' + x.subject_id;
+    function dismissWhere(matches) {
+        rememberMany([...pending.values()].filter(matches).map(x => x.event));
+    }
+    function silenceBellRows(menu, explicitId = null) {
+        if (!menu || !sameAccount()) return;
+        const ids = explicitId ? new Set([String(explicitId)]) :
+            new Set([...menu.querySelectorAll('[data-tn-notice-id]')].map(row => row.dataset.tnNoticeId));
+        const groups = new Set([...pending.values()]
+            .filter(x => x.channel !== 'chat' && ids.has(String(x.subject_id))).map(noticeGroup));
+        // A glance at the bell is not an acknowledgement of an unseen Code Red.
+        dismissWhere(x => x.channel !== 'chat' && groups.has(noticeGroup(x)) &&
+            (explicitId || (x.tier !== 'critical' && x.issued_at_ms <= bellOpenedAt)));
+    }
+    function viewingSource(item) {
+        if (item.channel === 'chat' || !item.source_id || !localForeground() || item.issued_at_ms > startTime) return false;
+        const path = location.pathname.replace(/\/$/, '');
+        if (item.type?.startsWith('mobile_emergency')) return path.endsWith('/emergency-alerts/' + item.source_id);
+        return /^(incident($|_)|assigned_incident$|new_assigned_incident$|escalation$|dispatch$|status_update$)/.test(item.type || '') &&
+            path.endsWith('/incidents/' + item.source_id);
+    }
+    function markBackground(session) {
+        for (const x of session.batch) if (pending.has(x.event)) backgroundHeard.add(x.event);
+        save(backgroundKey, [...new Set([...list(backgroundKey), ...backgroundHeard])].slice(-2000));
     }
     // Chat preference is stored as the string '1' by the existing staff-chat UI.
     function chatMuted(item) {if(item.channel!=='chat')return false;try{return localStorage.getItem('tabangnow.chat.muted.'+userId)==='1';}catch{return false;}}
@@ -114,12 +144,12 @@
         return buffers.get(tier);
     }
     function eligible(item){return sameAccount()&&!paused&&pending.has(item.event)&&!acked().has(item.event)&&!chatMuted(item);}
-    async function play(item){
+    async function play(item, batch){
         if(!eligible(item))return false;
         previewAudio?.pause();
-        const session={item,interrupted:false,started:false,background:!foreground(),stop:()=>{}};
+        const session={item,batch,interrupted:false,started:false,background:!foreground(),stop:()=>{}};
         active=session;
-        function started(){session.started=true;session.background=!foreground();if(session.background)markBackground(item.event);permissionBlocked=false;audioReady=true;}
+        function started(){session.startedAt=Date.now();session.started=true;session.background=!foreground();if(session.background)markBackground(session);permissionBlocked=false;audioReady=true;}
         try{
             if(context?.state==='running'){
                 let buffer;
@@ -153,38 +183,82 @@
         }
         finally{if(active===session)active=null;}
     }
+    // A pulse may contain both a backlog and brand-new events. Select once
+    // under the existing cross-tab lock, after applying any new read receipts.
+    function readyBatch() {
+        const now = Date.now(), done = acked(), due = load(repeatKey, {});
+        return [...pending.values()].filter(x =>
+            !done.has(x.event) && !chatMuted(x) && now >= Math.max(x.retryAt || 0, Number(due[x.event]) || 0)
+        ).sort((a,b) => rank[b.tier] - rank[a.tier] ||
+            Number(!!due[a.event]) - Number(!!due[b.event]) || a.issued_at_ms - b.issued_at_ms);
+    }
     async function flush(){
         if(flushing||!sameAccount()||paused||anotherTabFocused()||Date.now()<retryAt||(permissionBlocked&&!audioReady&&!foreground()))return;
-        const item=[...pending.values()].filter(x=>eligible(x)&&Date.now()>=Math.max(x.retryAt||0,repeatDue(x.event))).sort((a,b)=>Number(!!repeatDue(a.event))-Number(!!repeatDue(b.event))||a.issued_at_ms-b.issued_at_ms||rank[b.tier]-rank[a.tier])[0];
-        if(!item)return;
-        flushing=true;
-        let advanced=false;
-        const run=async()=>{
-            // Another tab may have played the event while this tab waited for the audio lock.
-            if(!eligible(item)||anotherTabFocused()||repeatDue(item.event)>Date.now())return;
-            if(foreground()&&list(backgroundKey).includes(item.event)){remember(item.event);advanced=true;return;}
-            const complete=await play(item);
-            if(complete&&eligible(item)){
-                if(!foreground()&&item.tier==='critical'){item.retryAt=Date.now()+REPEAT_MS;setRepeat(item.event,item.retryAt);}
-                else remember(item.event);
-                advanced=true;
-            }else if(eligible(item))item.retryAt=Date.now()+1000;
+        if (!pending.size) return;
+        flushing = true;
+        let advanced = false;
+        const run = async () => {
+            if (!sameAccount() || paused || anotherTabFocused()) return;
+            if (foreground()) rememberMany(list(backgroundKey).filter(id => pending.has(id)));
+            const batch = readyBatch();
+            const item = batch[0];
+            if (!item || (item.tier !== 'critical' && Date.now() < openingUntil)) return;
+            const complete = await play(item, batch);
+            if (complete) {
+                const done = [], repeats = load(repeatKey, {});
+                const background = !foreground();
+                for (const x of batch) {
+                    if (!pending.has(x.event)) continue;
+                    if (background && x.tier === 'critical') {
+                        x.retryAt = Date.now() + REPEAT_MS;
+                        repeats[x.event] = x.retryAt;
+                    } else done.push(x.event);
+                }
+                if (background && item.tier === 'critical') {
+                    save(repeatKey, Object.fromEntries(Object.entries(repeats)
+                        .filter(([,at]) => Number(at) > Date.now() - RETAIN_MS).slice(-2000)));
+                }
+                rememberMany(done);
+                advanced = true;
+            } else if (!eligible(item) || (item.tier !== 'critical' && readyBatch()[0]?.tier === 'critical')) {
+                // An open/read action or a new Code Red interrupted this clip.
+                advanced = true;
+            } else {
+                // Failed autoplay or decoding must not acknowledge any of the batch.
+                for (const x of batch) x.retryAt = Date.now() + 1000;
+            }
         };
-        try{if(navigator.locks?.request)await navigator.locks.request(prefix+'sound-v4',{ifAvailable:true},lock=>lock?run():undefined);else await run();}
-        catch{retryAt=Date.now()+1000;}finally{flushing=false;if(advanced)queueMicrotask(()=>void flush());}
+        try {
+            if (navigator.locks?.request) await navigator.locks.request(prefix+'sound-v4',{ifAvailable:true},lock=>lock?run():undefined);
+            else await run();
+        } catch { retryAt = Date.now() + 1000; }
+        finally { flushing = false; if (advanced) queueMicrotask(() => void flush()); }
     }
-    function consumeEvents(events){
-        if(!Array.isArray(events))return; // A transport failure must not discard pending alerts.
-        const current=new Set(events.map(item=>item.event));const done=acked();
-        for(const [id] of pending)if(!current.has(id)||done.has(id))pending.delete(id);
-        if(active&&(!current.has(active.item.event)||done.has(active.item.event)))stopActive();
-        for(const item of events){
-            const age=Date.now()+offset-Number(item.issued_at_ms);
-            if(typeof item.event!=='string'||!Object.hasOwn(assets,item.tier)||!Number.isFinite(age)||age>RETAIN_MS||Number(item.issued_at_ms)<baseline||done.has(item.event))continue;
-            if(chatMuted(item)){remember(item.event);continue;}
-            if(!pending.has(item.event))pending.set(item.event,item);
+    function consumeEvents(events) {
+        if (!Array.isArray(events)) return;
+        const current = new Set(events.map(x=>x.event)), done = acked(), muted = [];
+        for (const [id] of pending) if (!current.has(id) || done.has(id)) pending.delete(id);
+        if (active && !pending.has(active.item.event)) stopActive();
+        for (const item of events) {
+            const age = Date.now() + offset - Number(item.issued_at_ms);
+            if (typeof item.event !== 'string' || !Object.hasOwn(assets,item.tier) ||
+                !Number.isFinite(age) || age > RETAIN_MS || Number(item.issued_at_ms) < baseline || done.has(item.event)) continue;
+            if (chatMuted(item) || (item.channel === 'chat' && readMessages.has(String(item.subject_id))) || viewingSource(item)) {
+                muted.push(item.event);
+                continue;
+            }
+            if (pending.has(item.event)) continue;
+            pending.set(item.event,item);
+            // A second poll may split a burst. Only fold non-critical follow-ups
+            // into a clip that actually started and is at least as urgent.
+            if (active?.started && !active.interrupted && item.tier !== 'critical' &&
+                rank[item.tier] <= rank[active.item.tier] && Date.now() - active.startedAt < POLL_MS) {
+                active.batch.push(item);
+            }
         }
-        // New arrivals never interrupt an already-playing alert. Fresh alerts precede repeats.
+        rememberMany(muted);
+        if (bellOpenedAt) silenceBellRows(document.querySelector('.tn-notification-menu[open]'));
+        if (active && active.item.tier !== 'critical' && readyBatch()[0]?.tier === 'critical') stopActive();
     }
     function enterWebsite(){
         if(!sameAccount()||!localForeground())return;
@@ -192,10 +266,10 @@
         // Stop every previously heard background alert on return, without suppressing new arrivals.
         // An unplayed alert still gets its first audible delivery.
         const heard=new Set([...backgroundHeard,...list(backgroundKey)]);
-        for(const id of heard)remember(id);
+        rememberMany(heard);
+        dismissWhere(viewingSource);
         // Resume the context following navigation/focus; normal interaction also unlocks it.
         void unlockAudio();
-        if(active&&heard.has(active.item.event))stopActive();
         wake();
     }
     function observe(channel,id,notification){
@@ -263,9 +337,31 @@
             handlePayload(await response.json());
         }catch{}finally{clearTimeout(deadline);busy=false;pollController=null;}
     }
-    // Chat can auto-mark a visible message read before the pulse; read state must not cancel sound.
-    window.addEventListener('tabangnow:chat-read',e=>{if(String(e.detail?.user)===userId)wake();});
-    window.addEventListener('tabangnow:chat-sound-preference',e=>{if(String(e.detail?.user)===userId&&e.detail.muted){for(const [id,item] of pending)if(item.channel==='chat')remember(id);if(active?.item.channel==='chat')stopActive();}});
+    // The chat panel reports the incoming message IDs it actually displayed.
+    // Remember them even if the read arrives before the next poll.
+    window.addEventListener('tabangnow:chat-read', e => {
+        if (!sameAccount() || String(e.detail?.user) !== userId || !Array.isArray(e.detail.ids)) return;
+        for (const id of e.detail.ids) readMessages.add(String(id));
+        while (readMessages.size > 2000) readMessages.delete(readMessages.values().next().value);
+        dismissWhere(x => x.channel === 'chat' && readMessages.has(String(x.subject_id)));
+        wake();
+    });
+    document.addEventListener('submit', e => {
+        const form = e.target, menu = form.closest?.('.tn-notification-menu');
+        if (!menu || !sameAccount() || e.defaultPrevented) return;
+        if (form.matches('[data-tn-bell-all]')) dismissWhere(x => x.channel !== 'chat');
+        else {
+            const id = form.closest('[data-tn-notice-id]')?.dataset.tnNoticeId;
+            if (id) silenceBellRows(menu, id);
+        }
+    });
+    document.addEventListener('click', e => {
+        const row = e.target.closest?.('.tn-bell-row a')?.closest('[data-tn-notice-id]');
+        if (row) silenceBellRows(row.closest('.tn-notification-menu'), row.dataset.tnNoticeId);
+    }, true);
+    window.addEventListener('tabangnow:chat-sound-preference', e => {
+        if (sameAccount() && String(e.detail?.user) === userId && e.detail.muted) dismissWhere(x => x.channel === 'chat');
+    });
     document.addEventListener('click',async e=>{
         const button=e.target?.closest?.('[data-tn-audio-preview]');
         if(!button||!sameAccount()||button.disabled||previewAudio)return;
@@ -287,10 +383,29 @@
             console.warn('[TabangNow Audio] preview failed:',error?.name||'Error');
         }finally{preview.pause();previewAudio=null;button.disabled=false;}
     });
-    document.addEventListener('toggle',e=>{if(e.target?.matches?.('.tn-notification-menu')&&e.target.open){bellDirty=true;void refreshBell();enterWebsite();}} ,true);
+    document.addEventListener('toggle', e => {
+        if (!e.target?.matches?.('.tn-notification-menu') || !sameAccount()) return;
+        openingUntil = 0;
+        bellOpenedAt = e.target.open ? Date.now() + offset : 0;
+        if (!e.target.open) return;
+        silenceBellRows(e.target);
+        bellDirty = true;
+        void refreshBell();
+        enterWebsite();
+    }, true);
     window.addEventListener('storage',e=>{if(e.key===ackKey){const done=acked();for(const [id] of pending)if(done.has(id))pending.delete(id);if(active&&done.has(active.item.event))stopActive();}});
-    for(const event of ['pointerdown','pointerup','keydown','touchend'])document.addEventListener(event,unlockAudio,{capture:true,passive:true});
-    function leaveWebsite(){publishFocus();if(active?.started&&!foreground()){active.background=true;markBackground(active.item.event);}wake();}
+    // A pointer gesture can unlock autoplay before the corresponding toggle/read.
+    // Let that action settle first, without delaying a critical event.
+    for (const event of ['pointerdown','pointerup','keydown','touchend']) {
+        document.addEventListener(event, e => {
+            if (e.target?.closest?.('.tn-notification-menu:not([open]) > summary, [data-chat-toggle], [data-chat-list]')) {
+                openingUntil = Date.now() + 400;
+                setTimeout(() => void flush(), 410);
+            }
+            void unlockAudio();
+        }, {capture:true,passive:true});
+    }
+    function leaveWebsite(){publishFocus();if(active?.started&&!foreground()){active.background=true;markBackground(active);}wake();}
     document.addEventListener('visibilitychange',()=>{if(!document.hidden&&localForeground())enterWebsite();else leaveWebsite();});
     window.addEventListener('focus',enterWebsite);
     window.addEventListener('blur',leaveWebsite);

@@ -72,13 +72,13 @@
                 <button type="button" class="tn-bell-action" data-tn-audio-preview title="Test Code Red sound" aria-label="Test Code Red sound">
                     <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5zM15 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/></svg>
                 </button>
-                <form method="POST" action="{{ route('notifications.read-all') }}" class="m-0">
+                <form method="POST" action="{{ route('notifications.read-all') }}" data-tn-bell-all class="m-0">
                     @csrf
                     <button type="submit" class="tn-bell-action" title="Mark all as read" aria-label="Mark all as read" @disabled($unreadNotificationCount === 0)>
                         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 12 4 4 9-9m-4 8 2 2 8-9"/></svg>
                     </button>
                 </form>
-                <form method="POST" action="{{ route('notifications.destroy-all') }}" class="m-0">
+                <form method="POST" action="{{ route('notifications.destroy-all') }}" data-tn-bell-all class="m-0">
                     @csrf
                     <button type="submit" class="tn-bell-action tn-bell-action-danger" title="Delete all notifications" aria-label="Delete all notifications" @disabled($latestNotifications->isEmpty())>
                         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V4h6v2M5 6l1 14h12l1-14M9 10l6 6m0-6-6 6"/></svg>
@@ -103,7 +103,7 @@
                     $notificationIsRead = (bool) ($notification['is_read'] ?? false);
                 @endphp
 
-                <article class="tn-bell-row" data-read="{{ $notificationIsRead ? 'true' : 'false' }}">
+                <article class="tn-bell-row" data-tn-notice-id="{{ $notificationId }}" data-read="{{ $notificationIsRead ? 'true' : 'false' }}">
                 @if ($canOpenNotification && $notificationId)
                     <form method="POST"
                           action="{{ route('notifications.open', $notificationId) }}"

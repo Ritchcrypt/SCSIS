@@ -402,7 +402,8 @@
             if (request !== epoch || !activated || !root.isConnected) return;
             // An empty editor starts at regional scale. The initial centre is never a report pin.
             const emptyEditor = root.dataset.editable === 'true' && root.dataset.placeholder === 'true';
-            const zoom = emptyEditor ? 9 : 16;
+            const inspecting = emptyEditor && root.dataset.coordinatePreview === 'true';
+            const zoom = inspecting ? 17 : emptyEditor ? 9 : 16;
             if (!map) {
                 map = L.map(frame, {zoomControl: true, scrollWheelZoom: true, maxZoom: 19}).setView([fix.lat,fix.lon], zoom);
                 // Match the existing Barangay Map tile sources; no incident layer or incident API is loaded.
@@ -422,11 +423,14 @@
                 if (activeLayer) map.removeLayer(activeLayer);
                 tileFailed = false; activeLayer = nextLayer; activeLayer.addTo(map);
             } else if (tileFailed) { tileFailed = false; activeLayer.redraw(); }
-            const key = `${fix.lat},${fix.lon},${fix.accuracy},${emptyEditor}`;
+            const key = `${fix.lat},${fix.lon},${fix.accuracy},${emptyEditor},${inspecting}`;
             if (key !== fixKey) {
                 fixKey = key; marker.setLatLng([fix.lat,fix.lon]);
                 if (circle) { map.removeLayer(circle); circle = null; }
-                if (fix.accuracy !== null && fix.accuracy > 0) {
+                if (inspecting) {
+                    circle = L.circleMarker([fix.lat,fix.lon], {interactive:false, radius:9, color:'#1d4ed8', weight:3, fillColor:'#fff', fillOpacity:0.7}).addTo(map);
+                    map.setView([fix.lat,fix.lon], zoom);
+                } else if (fix.accuracy !== null && fix.accuracy > 0) {
                     circle = L.circle([fix.lat,fix.lon], {interactive:!emptyEditor, radius:fix.accuracy, color:'#2563eb', fillOpacity:0.08, weight:1}).addTo(map);
                     map.fitBounds(circle.getBounds(), {padding:[24,24], maxZoom:17});
                 } else map.setView([fix.lat,fix.lon], zoom);
